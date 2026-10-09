@@ -146,7 +146,7 @@ export const Home: React.FC = () => {
             About AMTMP
           </h2>
           <p className="about-intro-text">
-            The <strong>Association of Medical and Traditional Medicine Practitioners (AMTMP)</strong> was established to promote responsible practice, professional development, and standards within natural and traditional medicine.
+            The <strong>Association of Medical and Traditional Medicine Practitioners (AMTMP)</strong> was established to promote responsible practice, professional development, and standards within medical and traditional medicine.
           </p>
           <p className="about-intro-text">
             Founded through a long-standing commitment to natural medicine and formally registered in 2026, AMTMP seeks to support practitioners through proper certification guidance, training, professional mentorship, and accountability.
