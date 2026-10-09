@@ -50,32 +50,33 @@ export const PublicSearch: React.FC = () => {
           padding: "2rem",
           borderRadius: "8px",
           border: "1px solid #e2e8f0",
-          borderTop: "5px solid #0e623a",
           textAlign: "center",
           marginBottom: "1.75rem",
-          boxShadow: "0 1px 3px rgba(0,0,0,0.05)",
+          boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)",
         }}
       >
-        <Logo size={60} style={{ margin: "0 auto 0.75rem auto" }} />
         <span
           style={{
-            backgroundColor: "#dcfce7",
-            color: "#166534",
-            padding: "0.2rem 0.65rem",
+            backgroundColor: "#f0fdf4",
+            color: "#0e623a",
+            border: "1px solid #bbf7d0",
+            padding: "0.25rem 0.75rem",
             borderRadius: "4px",
             fontSize: "0.75rem",
             fontWeight: 700,
             textTransform: "uppercase",
-            letterSpacing: "0.5px",
+            letterSpacing: "1px",
+            display: "inline-block",
+            marginBottom: "0.75rem",
           }}
         >
           Public Practitioner Registry
         </span>
-        <h1 style={{ fontSize: "1.75rem", color: "#0f172a", marginTop: "0.6rem", marginBottom: "0.5rem", fontWeight: 800 }}>
-          Search for a Registered AMTMP Member
+        <h1 style={{ fontSize: "1.65rem", color: "#0f172a", marginTop: "0.25rem", marginBottom: "0.5rem", fontWeight: 800 }}>
+          Search the AMTMP Member Registry
         </h1>
-        <p style={{ color: "#475569", fontSize: "1rem", lineHeight: "1.5", maxWidth: "600px", margin: "0 auto" }}>
-          Search by member name or AMTMP registration number to find active registered practitioners in the <strong>Association of Medical and Traditional Medicine Practitioners</strong>.
+        <p style={{ color: "#475569", fontSize: "0.975rem", lineHeight: "1.55", maxWidth: "600px", margin: "0 auto" }}>
+          Verify active registered practitioners in the <strong>Association of Medical and Traditional Medicine Practitioners (AMTMP)</strong> by name or registration number.
         </p>
       </div>
 
@@ -87,42 +88,26 @@ export const PublicSearch: React.FC = () => {
           borderRadius: "8px",
           border: "1px solid #e2e8f0",
           marginBottom: "1.75rem",
-          boxShadow: "0 1px 3px rgba(0,0,0,0.05)",
+          boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)",
         }}
       >
         <ErrorAlert message={errorMessage} onDismiss={() => setErrorMessage(null)} />
 
-        <form onSubmit={handleSearch} style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
+        <form onSubmit={handleSearch} className="search-form-unified" style={{ margin: 0 }}>
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Enter practitioner full name or AMTMP registration number (e.g. AMTMP-26-0001)"
-            style={{
-              flex: 1,
-              minWidth: "260px",
-              padding: "0.85rem 1rem",
-              borderRadius: "6px",
-              border: "1px solid #cbd5e1",
-              fontSize: "1rem",
-              boxSizing: "border-box",
-            }}
+            className="search-field-unified"
+            aria-label="Search practitioner by name or registration number"
           />
           <button
             type="submit"
             disabled={isLoading}
-            style={{
-              backgroundColor: "#0e623a",
-              color: "#ffffff",
-              border: "none",
-              padding: "0.85rem 1.75rem",
-              borderRadius: "6px",
-              fontWeight: 700,
-              fontSize: "1rem",
-              cursor: isLoading ? "not-allowed" : "pointer",
-            }}
+            className="search-btn-unified"
           >
-            {isLoading ? "Searching..." : "Search"}
+            {isLoading ? "Searching..." : "Search Registry"}
           </button>
         </form>
 

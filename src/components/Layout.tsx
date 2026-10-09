@@ -6,6 +6,7 @@ import { Logo } from "./Logo";
 export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { userType, admin, memberAccount, logoutAdmin, logoutMember } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [homeDropdownOpen, setHomeDropdownOpen] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -19,23 +20,55 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     }
   };
 
-  const closeMenu = () => setMobileMenuOpen(false);
+  const closeMenu = () => {
+    setMobileMenuOpen(false);
+    setHomeDropdownOpen(false);
+  };
+
+  const handleHomeClick = (e: React.MouseEvent) => {
+    closeMenu();
+    setHomeDropdownOpen(false);
+    if (location.pathname === "/") {
+      e.preventDefault();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
+
+  const handleAboutClick = (e: React.MouseEvent) => {
+    e.preventDefault();
+    closeMenu();
+    setHomeDropdownOpen(false);
+    if (location.pathname === "/") {
+      const el = document.getElementById("about");
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth" });
+      }
+    } else {
+      navigate("/");
+      setTimeout(() => {
+        const el = document.getElementById("about");
+        if (el) {
+          el.scrollIntoView({ behavior: "smooth" });
+        }
+      }, 150);
+    }
+  };
 
   return (
-    <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", backgroundColor: "#f8fafc", fontFamily: "system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif", color: "#1e293b" }}>
+    <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", backgroundColor: "#f8fafc", fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif", color: "#1e293b" }}>
       {/* Association Header */}
-      <header style={{ backgroundColor: "#0e623a", color: "#ffffff", borderBottom: "4px solid #d4af37", boxShadow: "0 2px 8px rgba(0,0,0,0.1)" }}>
-        <div style={{ maxWidth: "1200px", margin: "0 auto", padding: "0.85rem 1.25rem", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "1rem" }}>
+      <header className="site-header">
+        <div className="header-container">
           
           {/* Logo and Association Name */}
-          <Link to="/" onClick={closeMenu} style={{ display: "flex", alignItems: "center", textDecoration: "none", color: "#ffffff", gap: "0.9rem", maxWidth: "calc(100% - 60px)" }}>
-            <Logo size={48} />
+          <Link to="/" onClick={closeMenu} className="header-brand">
+            <Logo size={44} />
             <div>
-              <div style={{ fontSize: "clamp(0.85rem, 2.2vw, 1.1rem)", fontWeight: "900", letterSpacing: "0.3px", lineHeight: "1.25" }}>
-                ASSOCIATION OF MEDICAL AND TRADITIONAL MEDICINE PRACTITIONERS
+              <div className="header-brand-title">
+                Association of Medical and Traditional Medicine Practitioners
               </div>
-              <div style={{ fontSize: "0.8rem", opacity: 0.9, marginTop: "2px", letterSpacing: "1px", color: "#fef08a", fontWeight: 700 }}>
-                AMTMP MEMBERSHIP SYSTEM
+              <div className="header-brand-abbr">
+                (AMTMP)
               </div>
             </div>
           </Link>
@@ -46,40 +79,65 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             className="mobile-nav-toggle"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             aria-label={mobileMenuOpen ? "Close navigation menu" : "Open navigation menu"}
+            aria-expanded={mobileMenuOpen}
           >
             {mobileMenuOpen ? "✕" : "☰"}
           </button>
 
-          {/* Navigation links */}
+          {/* Unified Navigation Links */}
           <nav className={`desktop-nav ${mobileMenuOpen ? "is-open" : ""}`}>
-            <Link
-              to="/"
-              onClick={closeMenu}
-              style={{
-                color: "#ffffff",
-                textDecoration: "none",
-                padding: "0.45rem 0.75rem",
-                borderRadius: "4px",
-                fontSize: "0.95rem",
-                fontWeight: location.pathname === "/" ? 700 : 500,
-                backgroundColor: location.pathname === "/" ? "rgba(255,255,255,0.12)" : "transparent",
-              }}
+            {/* Home with dropdown submenu */}
+            <div
+              className="nav-dropdown-container"
+              onMouseEnter={() => setHomeDropdownOpen(true)}
+              onMouseLeave={() => setHomeDropdownOpen(false)}
             >
-              Home
-            </Link>
+              <Link
+                to="/"
+                onClick={handleHomeClick}
+                className={`nav-link nav-dropdown-btn ${location.pathname === "/" ? "is-active" : ""}`}
+                aria-expanded={homeDropdownOpen}
+                aria-haspopup="true"
+              >
+                <span>Home</span>
+                <span className="nav-caret" aria-hidden="true">▾</span>
+              </Link>
+
+              {homeDropdownOpen && (
+                <div className="nav-dropdown-menu" role="menu">
+                  <Link
+                    to="/"
+                    role="menuitem"
+                    onClick={handleHomeClick}
+                    className="nav-dropdown-item"
+                  >
+                    Home Overview
+                  </Link>
+                  <a
+                    href="#about"
+                    role="menuitem"
+                    onClick={handleAboutClick}
+                    className="nav-dropdown-item"
+                  >
+                    About AMTMP
+                  </a>
+                </div>
+              )}
+            </div>
+
+            {/* Mobile-only sublink beneath Home */}
+            <a
+              href="#about"
+              onClick={handleAboutClick}
+              className="nav-link mobile-nav-sublink"
+            >
+              ↳ About AMTMP
+            </a>
 
             <Link
               to="/search"
               onClick={closeMenu}
-              style={{
-                color: "#ffffff",
-                textDecoration: "none",
-                padding: "0.45rem 0.75rem",
-                borderRadius: "4px",
-                fontSize: "0.95rem",
-                fontWeight: location.pathname === "/search" ? 700 : 500,
-                backgroundColor: location.pathname === "/search" ? "rgba(255,255,255,0.12)" : "transparent",
-              }}
+              className={`nav-link ${location.pathname === "/search" ? "is-active" : ""}`}
             >
               Search Member
             </Link>
@@ -89,13 +147,23 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 <Link
                   to="/admin/dashboard"
                   onClick={closeMenu}
-                  style={{ backgroundColor: "rgba(255,255,255,0.18)", color: "#ffffff", textDecoration: "none", padding: "0.45rem 0.85rem", borderRadius: "4px", fontSize: "0.95rem", fontWeight: 700 }}
+                  className={`nav-link ${location.pathname.startsWith("/admin") ? "is-active" : ""}`}
                 >
                   Admin ({admin?.name || "Admin"})
                 </Link>
                 <button
                   onClick={() => { closeMenu(); handleLogout(); }}
-                  style={{ backgroundColor: "#dc2626", color: "#ffffff", border: "none", padding: "0.45rem 0.85rem", borderRadius: "4px", cursor: "pointer", fontSize: "0.9rem", fontWeight: 700 }}
+                  style={{
+                    backgroundColor: "transparent",
+                    color: "#fecaca",
+                    border: "1px solid rgba(239, 68, 68, 0.4)",
+                    padding: "0.5rem 0.85rem",
+                    borderRadius: "6px",
+                    cursor: "pointer",
+                    fontSize: "0.9rem",
+                    fontWeight: 600,
+                    minHeight: "38px",
+                  }}
                 >
                   Log Out
                 </button>
@@ -105,13 +173,23 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 <Link
                   to="/member/dashboard"
                   onClick={closeMenu}
-                  style={{ backgroundColor: "rgba(255,255,255,0.18)", color: "#ffffff", textDecoration: "none", padding: "0.45rem 0.85rem", borderRadius: "4px", fontSize: "0.95rem", fontWeight: 700 }}
+                  className={`nav-link ${location.pathname.startsWith("/member/dashboard") ? "is-active" : ""}`}
                 >
                   Member Dashboard {memberAccount?.fullName ? `(${memberAccount.fullName.split(" ")[0]})` : ""}
                 </Link>
                 <button
                   onClick={() => { closeMenu(); handleLogout(); }}
-                  style={{ backgroundColor: "#dc2626", color: "#ffffff", border: "none", padding: "0.45rem 0.85rem", borderRadius: "4px", cursor: "pointer", fontSize: "0.9rem", fontWeight: 700 }}
+                  style={{
+                    backgroundColor: "transparent",
+                    color: "#fecaca",
+                    border: "1px solid rgba(239, 68, 68, 0.4)",
+                    padding: "0.5rem 0.85rem",
+                    borderRadius: "6px",
+                    cursor: "pointer",
+                    fontSize: "0.9rem",
+                    fontWeight: 600,
+                    minHeight: "38px",
+                  }}
                 >
                   Log Out
                 </button>
@@ -121,14 +199,14 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 <Link
                   to="/register"
                   onClick={closeMenu}
-                  style={{ backgroundColor: "#d4af37", color: "#0f172a", textDecoration: "none", padding: "0.45rem 0.85rem", borderRadius: "4px", fontSize: "0.9rem", fontWeight: 800 }}
+                  className={`nav-link nav-link-cta ${location.pathname === "/register" ? "is-active" : ""}`}
                 >
                   Become a Member
                 </Link>
                 <Link
                   to="/member/login"
                   onClick={closeMenu}
-                  style={{ backgroundColor: "#ffffff", color: "#0e623a", textDecoration: "none", padding: "0.45rem 0.85rem", borderRadius: "4px", fontSize: "0.9rem", fontWeight: 700 }}
+                  className={`nav-link ${location.pathname === "/member/login" ? "is-active" : ""}`}
                 >
                   Member Login
                 </Link>
@@ -143,14 +221,17 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         {children}
       </main>
 
-      {/* Professional Footer */}
+      {/* Professional Institutional Footer */}
       <footer style={{ backgroundColor: "#0f172a", color: "#94a3b8", padding: "2.5rem 1.25rem 1.5rem 1.25rem", borderTop: "1px solid #334155", marginTop: "auto", fontSize: "0.875rem" }}>
         <div style={{ maxWidth: "1200px", margin: "0 auto" }}>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "2rem", marginBottom: "2rem" }}>
             {/* Column 1: Association Info */}
             <div>
               <div style={{ color: "#ffffff", fontWeight: 800, fontSize: "1rem", lineHeight: "1.4" }}>
-                ASSOCIATION OF MEDICAL AND TRADITIONAL MEDICINE PRACTITIONERS
+                Association of Medical and Traditional Medicine Practitioners
+                <div style={{ color: "#d4af37", fontSize: "0.85rem", fontWeight: 700, marginTop: "2px" }}>
+                  (AMTMP)
+                </div>
               </div>
               <div style={{ marginTop: "6px", color: "#64748b", fontSize: "0.85rem", lineHeight: "1.5" }}>
                 Official national membership management, accreditation registry, and practitioner credential verification system.
@@ -163,7 +244,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 Quick Links
               </div>
               <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-                <Link to="/" style={{ color: "#94a3b8", textDecoration: "none" }}>Home</Link>
+                <Link to="/" onClick={handleHomeClick} style={{ color: "#94a3b8", textDecoration: "none" }}>Home</Link>
+                <a href="#about" onClick={handleAboutClick} style={{ color: "#94a3b8", textDecoration: "none" }}>About AMTMP</a>
                 <Link to="/search" style={{ color: "#94a3b8", textDecoration: "none" }}>Search Member</Link>
                 <Link to="/register" style={{ color: "#94a3b8", textDecoration: "none" }}>Become a Member</Link>
                 <Link to="/member/login" style={{ color: "#94a3b8", textDecoration: "none" }}>Member Login</Link>
@@ -179,7 +261,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 <Link to="/privacy" style={{ color: "#94a3b8", textDecoration: "none" }}>Privacy Policy</Link>
                 <Link to="/terms" style={{ color: "#94a3b8", textDecoration: "none" }}>Terms of Service</Link>
                 <a href="mailto:contact@amtmp.org" style={{ color: "#94a3b8", textDecoration: "none" }}>
-                  Contact Us: contact@amtmp.org
+                  Contact: contact@amtmp.org
                 </a>
               </div>
             </div>
@@ -187,7 +269,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
           <div style={{ borderTop: "1px solid #1e293b", paddingTop: "1.25rem", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "1rem", fontSize: "0.8rem", color: "#64748b" }}>
             <div>
-              © {new Date().getFullYear()} AMTMP. All rights reserved. Association of Medical and Traditional Medicine Practitioners.
+              © {new Date().getFullYear()} Association of Medical and Traditional Medicine Practitioners (AMTMP). All rights reserved.
             </div>
             <div>
               Official Registry Portal

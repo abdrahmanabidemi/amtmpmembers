@@ -8,11 +8,10 @@ export const PrivacyPolicy: React.FC = () => {
       <div
         style={{
           backgroundColor: "#ffffff",
-          borderRadius: "10px",
+          borderRadius: "8px",
           padding: "2.5rem 2rem",
-          boxShadow: "0 1px 4px rgba(0,0,0,0.06)",
+          boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)",
           border: "1px solid #e2e8f0",
-          borderTop: "5px solid #0e623a",
         }}
       >
         <div style={{ textAlign: "center", marginBottom: "2rem" }}>

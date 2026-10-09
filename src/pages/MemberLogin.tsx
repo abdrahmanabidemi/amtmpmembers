@@ -46,9 +46,8 @@ export const MemberLogin: React.FC = () => {
           backgroundColor: "#ffffff",
           padding: "2.25rem 2rem",
           borderRadius: "8px",
-          boxShadow: "0 1px 4px rgba(0,0,0,0.08)",
+          boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)",
           border: "1px solid #e2e8f0",
-          borderTop: "5px solid #0e623a",
         }}
       >
         <div style={{ textAlign: "center", marginBottom: "1.5rem" }}>
