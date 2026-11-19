@@ -5,6 +5,7 @@ import { LoadingSpinner } from "../components/LoadingSpinner";
 import { ErrorAlert } from "../components/ErrorAlert";
 import { ConfirmationModal } from "../components/ConfirmationModal";
 import { useEscapeKey } from "../hooks/useEscapeKey";
+import { Logo } from "../components/Logo";
 
 type AdminTab = "overview" | "applications" | "members" | "cards" | "dues" | "import_export";
 
@@ -33,6 +34,9 @@ export const AdminDashboard: React.FC = () => {
   const [newMemberForm, setNewMemberForm] = useState({ fullName: "", email: "", phone: "", password: "" });
   const [editingMember, setEditingMember] = useState<any | null>(null);
   const [editMemberForm, setEditMemberForm] = useState({ fullName: "", email: "", phone: "" });
+  const [previewMember, setPreviewMember] = useState<any | null>(null);
+  const [previewCard, setPreviewCard] = useState<any | null>(null);
+  const [previewLoading, setPreviewLoading] = useState<boolean>(false);
 
   // ID Cards tab state
   const [cards, setCards] = useState<any[]>([]);
@@ -84,6 +88,9 @@ export const AdminDashboard: React.FC = () => {
     () => {
       if (confirmAction) {
         setConfirmAction(null);
+      } else if (previewMember) {
+        setPreviewMember(null);
+        setPreviewCard(null);
       } else if (showIssueCardModal) {
         setShowIssueCardModal(false);
       } else if (showRecordDuesModal) {
@@ -100,6 +107,7 @@ export const AdminDashboard: React.FC = () => {
     },
     Boolean(
       confirmAction ||
+      previewMember ||
       showIssueCardModal ||
       showRecordDuesModal ||
       showNewMemberModal ||
@@ -277,6 +285,25 @@ export const AdminDashboard: React.FC = () => {
       }
     } catch (err: any) {
       setError(err.message || "Failed to update member.");
+    }
+  };
+
+  const handleOpenMemberPreview = async (m: any) => {
+    setPreviewMember(m);
+    setPreviewCard(null);
+    setPreviewLoading(true);
+    try {
+      const res = await api.getMemberDetail(m.id || m.memberId);
+      if (res.success && res.member) {
+        setPreviewMember(res.member);
+        if (res.cards && res.cards.length > 0) {
+          setPreviewCard(res.cards[0]);
+        }
+      }
+    } catch {
+      // Retain the existing member data
+    } finally {
+      setPreviewLoading(false);
     }
   };
 
@@ -866,7 +893,29 @@ export const AdminDashboard: React.FC = () => {
                   {members.map((m) => (
                     <tr key={m.id} style={{ borderBottom: "1px solid #e2e8f0" }}>
                       <td style={{ padding: "0.75rem 1rem", fontWeight: 700, color: "#0f172a" }}>
-                        {m.fullName}
+                        <button
+                          type="button"
+                          onClick={() => handleOpenMemberPreview(m)}
+                          style={{
+                            background: "none",
+                            border: "none",
+                            padding: 0,
+                            textAlign: "left",
+                            fontWeight: 700,
+                            color: "#0e623a",
+                            fontSize: "0.95rem",
+                            cursor: "pointer",
+                            textDecoration: "underline",
+                            textUnderlineOffset: "3px",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "0.35rem",
+                          }}
+                          title="Click to preview member profile & practice details"
+                        >
+                          <span>{m.fullName}</span>
+                          <span style={{ fontSize: "0.75rem", color: "#16a34a", textDecoration: "none" }}>🔍</span>
+                        </button>
                       </td>
                       <td style={{ padding: "0.75rem 1rem", color: "#0e623a", fontWeight: 800 }}>
                         {m.registrationNumber}
@@ -917,6 +966,22 @@ export const AdminDashboard: React.FC = () => {
                       </td>
                       <td style={{ padding: "0.75rem 1rem", textAlign: "right" }}>
                         <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.4rem", flexWrap: "wrap" }}>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenMemberPreview(m)}
+                            style={{
+                              backgroundColor: "#e0f2fe",
+                              color: "#0369a1",
+                              border: "1px solid #bae6fd",
+                              padding: "0.3rem 0.65rem",
+                              borderRadius: "4px",
+                              fontWeight: 700,
+                              fontSize: "0.8rem",
+                              cursor: "pointer",
+                            }}
+                          >
+                            Preview
+                          </button>
                           <button
                             onClick={() => promptIssueCard(m)}
                             style={{
@@ -1090,6 +1155,443 @@ export const AdminDashboard: React.FC = () => {
                     </button>
                   </div>
                 </form>
+              </div>
+            </div>
+          )}
+
+          {/* Member Profile & Practice Preview Modal */}
+          {previewMember && (
+            <div
+              style={{
+                position: "fixed",
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: 0,
+                backgroundColor: "rgba(0,0,0,0.6)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                zIndex: 1100,
+                padding: "1rem",
+              }}
+              onClick={(e) => {
+                if (e.target === e.currentTarget) {
+                  setPreviewMember(null);
+                  setPreviewCard(null);
+                }
+              }}
+            >
+              <div
+                style={{
+                  backgroundColor: "#ffffff",
+                  borderRadius: "10px",
+                  maxWidth: "640px",
+                  width: "100%",
+                  maxHeight: "92vh",
+                  overflowY: "auto",
+                  boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.25)",
+                  display: "flex",
+                  flexDirection: "column",
+                }}
+              >
+                {/* Modal Header */}
+                <div
+                  style={{
+                    backgroundColor: "#0e623a",
+                    color: "#ffffff",
+                    padding: "1rem 1.5rem",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    borderBottom: "3px solid #d4af37",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+                    <Logo size={36} />
+                    <div>
+                      <div style={{ fontSize: "0.72rem", color: "#fef08a", fontWeight: 700, letterSpacing: "0.5px" }}>
+                        AMTMP PRACTITIONER DIRECTORY
+                      </div>
+                      <h3 style={{ fontSize: "1.15rem", fontWeight: 800, margin: 0 }}>
+                        Member Profile & Practice Details
+                      </h3>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPreviewMember(null);
+                      setPreviewCard(null);
+                    }}
+                    style={{
+                      background: "none",
+                      border: "none",
+                      color: "#ffffff",
+                      fontSize: "1.4rem",
+                      cursor: "pointer",
+                      padding: "0.2rem 0.5rem",
+                      lineHeight: 1,
+                    }}
+                    aria-label="Close dialog"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                {/* Modal Content */}
+                <div style={{ padding: "1.5rem" }}>
+                  {/* Top Profile Summary with Photo */}
+                  <div
+                    style={{
+                      display: "flex",
+                      gap: "1.25rem",
+                      alignItems: "center",
+                      backgroundColor: "#f8fafc",
+                      padding: "1rem 1.25rem",
+                      borderRadius: "8px",
+                      border: "1px solid #e2e8f0",
+                      marginBottom: "1.25rem",
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    {/* Passport Photo */}
+                    <div
+                      style={{
+                        width: "85px",
+                        height: "105px",
+                        borderRadius: "6px",
+                        border: previewMember.passportPhotoRef ? "2px solid #16a34a" : "2px dashed #cbd5e1",
+                        backgroundColor: "#ffffff",
+                        overflow: "hidden",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        flexShrink: 0,
+                      }}
+                    >
+                      {previewMember.passportPhotoRef ? (
+                        <img
+                          src={previewMember.passportPhotoRef}
+                          alt={previewMember.fullName}
+                          style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                        />
+                      ) : (
+                        <div style={{ textAlign: "center", padding: "0.25rem", color: "#94a3b8", fontSize: "0.7rem", fontWeight: 600 }}>
+                          📷<br />No Photo
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Member Name & Official Status */}
+                    <div style={{ flex: 1, minWidth: "200px" }}>
+                      <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap", marginBottom: "0.25rem" }}>
+                        <span
+                          style={{
+                            backgroundColor: previewMember.memberStatus === "active" ? "#dcfce7" : "#fee2e2",
+                            color: previewMember.memberStatus === "active" ? "#166534" : "#991b1b",
+                            padding: "0.2rem 0.55rem",
+                            borderRadius: "4px",
+                            fontSize: "0.72rem",
+                            fontWeight: 800,
+                            textTransform: "uppercase",
+                          }}
+                        >
+                          ● {previewMember.memberStatus || "Active"} Member
+                        </span>
+                        {previewCard ? (
+                          <span
+                            style={{
+                              backgroundColor: "#f0fdf4",
+                              color: "#166534",
+                              border: "1px solid #bbf7d0",
+                              padding: "0.2rem 0.55rem",
+                              borderRadius: "4px",
+                              fontSize: "0.72rem",
+                              fontWeight: 700,
+                            }}
+                          >
+                            ✓ ID Card Active ({previewCard.verificationCode})
+                          </span>
+                        ) : (
+                          <span
+                            style={{
+                              backgroundColor: "#fffbeb",
+                              color: "#92400e",
+                              border: "1px solid #fef3c7",
+                              padding: "0.2rem 0.55rem",
+                              borderRadius: "4px",
+                              fontSize: "0.72rem",
+                              fontWeight: 700,
+                            }}
+                          >
+                            ⏳ ID Card Not Issued
+                          </span>
+                        )}
+                      </div>
+
+                      <h2 style={{ fontSize: "1.3rem", color: "#0f172a", margin: "0.2rem 0", fontWeight: 800 }}>
+                        {previewMember.fullName}
+                      </h2>
+
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginTop: "0.3rem" }}>
+                        <span style={{ fontSize: "0.75rem", color: "#64748b", fontWeight: 700 }}>AMTMP NUMBER:</span>
+                        <strong style={{ color: "#0e623a", fontSize: "0.95rem", letterSpacing: "0.5px" }}>
+                          {previewMember.registrationNumber}
+                        </strong>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Contact Info Card */}
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                      gap: "0.75rem",
+                      backgroundColor: "#ffffff",
+                      border: "1px solid #e2e8f0",
+                      borderRadius: "8px",
+                      padding: "1rem",
+                      marginBottom: "1rem",
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: "0.75rem", color: "#64748b", fontWeight: 700, textTransform: "uppercase" }}>
+                        Registered Email
+                      </div>
+                      <div style={{ fontSize: "0.9rem", color: "#0f172a", fontWeight: 600, marginTop: "0.15rem" }}>
+                        {previewMember.email || "—"}
+                      </div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: "0.75rem", color: "#64748b", fontWeight: 700, textTransform: "uppercase" }}>
+                        Phone Number
+                      </div>
+                      <div style={{ fontSize: "0.9rem", color: "#0f172a", fontWeight: 600, marginTop: "0.15rem" }}>
+                        {previewMember.phone || "—"}
+                      </div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: "0.75rem", color: "#64748b", fontWeight: 700, textTransform: "uppercase" }}>
+                        Approval Date
+                      </div>
+                      <div style={{ fontSize: "0.85rem", color: "#334155", marginTop: "0.15rem" }}>
+                        {previewMember.approvalDate ? new Date(previewMember.approvalDate).toLocaleDateString() : "—"}
+                      </div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: "0.75rem", color: "#64748b", fontWeight: 700, textTransform: "uppercase" }}>
+                        Profile Completion Status
+                      </div>
+                      <div style={{ fontSize: "0.85rem", color: previewMember.profileCompletedAt ? "#166534" : "#d97706", fontWeight: 700, marginTop: "0.15rem" }}>
+                        {previewMember.profileCompletedAt ? "✓ Completed" : "⏳ In Progress"}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Registered Practice & Facility Details Card */}
+                  <div
+                    style={{
+                      backgroundColor: "#f0fdf4",
+                      border: "1px solid #bbf7d0",
+                      borderRadius: "8px",
+                      padding: "1.1rem",
+                      marginBottom: "1rem",
+                    }}
+                  >
+                    <div style={{ fontWeight: 800, color: "#166534", marginBottom: "0.6rem", fontSize: "0.82rem", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                      🏥 Registered Practice & Facility Information
+                    </div>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "0.75rem" }}>
+                      <div>
+                        <div style={{ fontSize: "0.75rem", color: "#64748b", fontWeight: 700 }}>Current Practice Status</div>
+                        <div style={{ fontSize: "0.9rem", fontWeight: 700, color: "#0f172a", marginTop: "0.15rem" }}>
+                          {previewMember.isCurrentlyPracticing ? "Active In Practice" : "Not Currently Active"}
+                        </div>
+                      </div>
+                      <div>
+                        <div style={{ fontSize: "0.75rem", color: "#64748b", fontWeight: 700 }}>Years of Experience</div>
+                        <div style={{ fontSize: "0.9rem", fontWeight: 700, color: "#0f172a", marginTop: "0.15rem" }}>
+                          {previewMember.yearsOfExperience || "Not Specified"}
+                        </div>
+                      </div>
+                      <div>
+                        <div style={{ fontSize: "0.75rem", color: "#64748b", fontWeight: 700 }}>State of Practice</div>
+                        <div style={{ fontSize: "0.9rem", fontWeight: 700, color: "#0e623a", marginTop: "0.15rem" }}>
+                          {previewMember.practiceState ? `${previewMember.practiceState} State` : "Not Specified"}
+                        </div>
+                      </div>
+                      <div>
+                        <div style={{ fontSize: "0.75rem", color: "#64748b", fontWeight: 700 }}>Practice Facility Setting</div>
+                        <div style={{ fontSize: "0.9rem", fontWeight: 700, color: "#0f172a", marginTop: "0.15rem" }}>
+                          {previewMember.practiceType === "clinic"
+                            ? "Clinic / Maternity Centre"
+                            : previewMember.practiceType === "shop"
+                            ? "Herbal Medicine Shop / Store"
+                            : previewMember.practiceType === "home"
+                            ? "Home / Mobile Practice"
+                            : previewMember.practiceType || "Not Specified"}
+                        </div>
+                      </div>
+                      <div style={{ gridColumn: "1 / -1" }}>
+                        <div style={{ fontSize: "0.75rem", color: "#64748b", fontWeight: 700 }}>Physical Clinic / Shop Address</div>
+                        <div style={{ fontSize: "0.9rem", color: "#1e293b", fontWeight: 600, marginTop: "0.15rem" }}>
+                          {previewMember.practiceAddress || "No physical practice address provided"}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Existing License / Accreditation Card */}
+                  <div
+                    style={{
+                      backgroundColor: "#ffffff",
+                      border: "1px solid #e2e8f0",
+                      borderRadius: "8px",
+                      padding: "1.1rem",
+                      marginBottom: "1.25rem",
+                    }}
+                  >
+                    <div style={{ fontWeight: 800, color: "#0e623a", marginBottom: "0.5rem", fontSize: "0.82rem", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                      📜 Government / External License Record (Optional)
+                    </div>
+                    {previewMember.hasLicense ? (
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "0.6rem" }}>
+                        <div>
+                          <div style={{ fontSize: "0.75rem", color: "#64748b", fontWeight: 700 }}>License / Certificate Number</div>
+                          <div style={{ fontSize: "0.9rem", fontWeight: 700, color: "#0f172a", marginTop: "0.15rem" }}>
+                            {previewMember.licenseNumber || "N/A"}
+                          </div>
+                        </div>
+                        <div>
+                          <div style={{ fontSize: "0.75rem", color: "#64748b", fontWeight: 700 }}>Issuing Body / Authority</div>
+                          <div style={{ fontSize: "0.9rem", color: "#334155", fontWeight: 600, marginTop: "0.15rem" }}>
+                            {previewMember.licenseIssuer || "N/A"}
+                          </div>
+                        </div>
+                        <div>
+                          <div style={{ fontSize: "0.75rem", color: "#64748b", fontWeight: 700 }}>State Issued</div>
+                          <div style={{ fontSize: "0.9rem", color: "#334155", fontWeight: 600, marginTop: "0.15rem" }}>
+                            {previewMember.licenseState || "N/A"}
+                          </div>
+                        </div>
+                        {previewMember.licenseDocumentRef && (
+                          <div style={{ gridColumn: "1 / -1", marginTop: "0.4rem" }}>
+                            <a
+                              href={previewMember.licenseDocumentRef}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "0.35rem",
+                                backgroundColor: "#f0fdf4",
+                                color: "#166534",
+                                border: "1.5px solid #16a34a",
+                                padding: "0.5rem 1rem",
+                                borderRadius: "6px",
+                                fontWeight: 700,
+                                fontSize: "0.85rem",
+                                textDecoration: "none",
+                              }}
+                            >
+                              📄 Open Attached License Document (PDF / Image) ↗
+                            </a>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <p style={{ color: "#64748b", fontSize: "0.88rem", margin: 0 }}>
+                        No external state or federal license recorded (Optional).
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Modal Footer Actions */}
+                <div
+                  style={{
+                    backgroundColor: "#f8fafc",
+                    padding: "1rem 1.5rem",
+                    borderTop: "1px solid #e2e8f0",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "0.75rem",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <div>
+                    {previewMember.memberStatus === "active" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const target = previewMember;
+                          setPreviewMember(null);
+                          setPreviewCard(null);
+                          promptIssueCard(target);
+                        }}
+                        style={{
+                          backgroundColor: "#f0fdf4",
+                          color: "#166534",
+                          border: "1px solid #bbf7d0",
+                          padding: "0.55rem 1rem",
+                          borderRadius: "6px",
+                          fontWeight: 700,
+                          fontSize: "0.85rem",
+                          cursor: "pointer",
+                        }}
+                      >
+                        💳 Issue / Manage ID Card
+                      </button>
+                    )}
+                  </div>
+
+                  <div style={{ display: "flex", gap: "0.6rem" }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = previewMember;
+                        setPreviewMember(null);
+                        setPreviewCard(null);
+                        setEditingMember(target);
+                        setEditMemberForm({ fullName: target.fullName, email: target.email, phone: target.phone });
+                      }}
+                      style={{
+                        backgroundColor: "#ffffff",
+                        color: "#334155",
+                        border: "1px solid #cbd5e1",
+                        padding: "0.55rem 1rem",
+                        borderRadius: "6px",
+                        fontWeight: 700,
+                        fontSize: "0.85rem",
+                        cursor: "pointer",
+                      }}
+                    >
+                      ✏️ Edit Contact Info
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPreviewMember(null);
+                        setPreviewCard(null);
+                      }}
+                      style={{
+                        backgroundColor: "#0e623a",
+                        color: "#ffffff",
+                        border: "none",
+                        padding: "0.55rem 1.25rem",
+                        borderRadius: "6px",
+                        fontWeight: 700,
+                        fontSize: "0.85rem",
+                        cursor: "pointer",
+                      }}
+                    >
+                      Close Preview
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
           )}
