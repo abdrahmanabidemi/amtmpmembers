@@ -1,12 +1,13 @@
 import { Router } from "express";
-import { eq, or } from "drizzle-orm";
+import { eq, or, and } from "drizzle-orm";
 import { getDb } from "../db/index.js";
-import { memberAccounts, members } from "../db/schema.js";
+import { memberAccounts, members, idCards } from "../db/schema.js";
 import { hashPassword, verifyPassword } from "../auth/passwords.js";
 import { createSession, deleteSession, setSessionCookie, clearSessionCookie, extractSessionId } from "../auth/session.js";
 import { requireMember } from "../auth/middleware.js";
 import { authRateLimiter } from "../middleware/rateLimiter.js";
-import { photoUpload, validateImageMagicBytes } from "../services/fileUpload.js";
+import { photoUpload, validateImageMagicBytes, documentUpload, validateDocumentMagicBytes } from "../services/fileUpload.js";
+import { issueMemberIdCard } from "../services/idCard.js";
 
 export const memberAuthRouter = Router();
 
@@ -207,6 +208,18 @@ memberAuthRouter.post("/login", authRateLimiter, async (req, res, next) => {
             registrationNumber: memberProfile.registrationNumber,
             memberStatus: memberProfile.memberStatus,
             approvalDate: memberProfile.approvalDate,
+            passportPhotoRef: memberProfile.passportPhotoRef,
+            isCurrentlyPracticing: memberProfile.isCurrentlyPracticing,
+            yearsOfExperience: memberProfile.yearsOfExperience,
+            practiceType: memberProfile.practiceType,
+            practiceState: memberProfile.practiceState,
+            practiceAddress: memberProfile.practiceAddress,
+            hasLicense: memberProfile.hasLicense,
+            licenseNumber: memberProfile.licenseNumber,
+            licenseIssuer: memberProfile.licenseIssuer,
+            licenseState: memberProfile.licenseState,
+            licenseDocumentRef: memberProfile.licenseDocumentRef,
+            profileCompletedAt: memberProfile.profileCompletedAt,
           }
         : null,
     });
@@ -285,6 +298,17 @@ memberAuthRouter.get("/me", requireMember, async (req, res, next) => {
             memberStatus: profile.memberStatus,
             approvalDate: profile.approvalDate,
             passportPhotoRef: profile.passportPhotoRef,
+            isCurrentlyPracticing: profile.isCurrentlyPracticing,
+            yearsOfExperience: profile.yearsOfExperience,
+            practiceType: profile.practiceType,
+            practiceState: profile.practiceState,
+            practiceAddress: profile.practiceAddress,
+            hasLicense: profile.hasLicense,
+            licenseNumber: profile.licenseNumber,
+            licenseIssuer: profile.licenseIssuer,
+            licenseState: profile.licenseState,
+            licenseDocumentRef: profile.licenseDocumentRef,
+            profileCompletedAt: profile.profileCompletedAt,
           }
         : null,
     });
@@ -480,13 +504,235 @@ memberAuthRouter.post(
         })
         .where(eq(members.id, member.id));
 
+      // If practice details are already completed, auto-issue ID card if not yet issued
+      let cardIssued = false;
+      const isPracticeComplete = Boolean(
+        member.yearsOfExperience &&
+        member.practiceState &&
+        member.practiceAddress
+      );
+
+      if (isPracticeComplete) {
+        const existingCard = await (db as any)
+          .select()
+          .from(idCards)
+          .where(and(eq(idCards.memberId, member.id), eq(idCards.status, "active")))
+          .limit(1);
+
+        if (!existingCard || existingCard.length === 0) {
+          await issueMemberIdCard(db, member.id);
+          cardIssued = true;
+        }
+      }
+
       return res.json({
         success: true,
         message: "Passport photograph uploaded successfully.",
         passportPhotoRef: photoRef,
+        cardIssued,
       });
     } catch (err) {
       next(err);
     }
   }
 );
+
+/**
+ * Member Self-Service License / Certificate Document Upload
+ * Allows approved members to optionally upload their existing license or certificate (JPG, PNG, PDF up to 5 MB).
+ */
+memberAuthRouter.post(
+  "/license-document",
+  requireMember,
+  (req, res, next) => {
+    documentUpload.single("document")(req, res, (err: any) => {
+      if (err) {
+        if (err.code === "LIMIT_FILE_SIZE") {
+          return res.status(400).json({
+            success: false,
+            error: "File size exceeds 5 MB limit. Please upload a document under 5 MB.",
+          });
+        }
+        return res.status(400).json({
+          success: false,
+          error: err.message || "Invalid file format. Only JPG, PNG, and PDF files are accepted.",
+        });
+      }
+      next();
+    });
+  },
+  async (req, res, next) => {
+    try {
+      const accountId = req.user!.id;
+      const db = await getDb();
+
+      const memberRows = await (db as any)
+        .select()
+        .from(members)
+        .where(eq(members.memberAccountId, accountId))
+        .limit(1);
+
+      if (!memberRows || memberRows.length === 0) {
+        return res.status(403).json({
+          success: false,
+          error: "License documents can only be uploaded by approved association members.",
+        });
+      }
+
+      const member = memberRows[0];
+      if (member.memberStatus !== "active") {
+        return res.status(403).json({
+          success: false,
+          error: "Your membership is not currently active.",
+        });
+      }
+
+      if (!req.file) {
+        return res.status(400).json({
+          success: false,
+          error: "Please select a license or certificate file to upload.",
+        });
+      }
+
+      const isValid = validateDocumentMagicBytes(req.file.path);
+      if (!isValid) {
+        return res.status(400).json({
+          success: false,
+          error: "Invalid document format. Please upload a genuine JPG, PNG, or PDF file.",
+        });
+      }
+
+      const docRef = `/uploads/documents/${req.file.filename}`;
+
+      await (db as any)
+        .update(members)
+        .set({
+          licenseDocumentRef: docRef,
+          updatedAt: new Date(),
+        })
+        .where(eq(members.id, member.id));
+
+      return res.json({
+        success: true,
+        message: "License document uploaded successfully.",
+        licenseDocumentRef: docRef,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+/**
+ * Member Self-Service Practice & Licensing Profile Update
+ * Allows approved members to complete/update their practice details before ID card issuance.
+ */
+memberAuthRouter.put("/practice-profile", requireMember, async (req, res, next) => {
+  try {
+    const accountId = req.user!.id;
+    const {
+      isCurrentlyPracticing = true,
+      yearsOfExperience,
+      practiceType = "clinic",
+      practiceState,
+      practiceAddress,
+      hasLicense = false,
+      licenseNumber,
+      licenseIssuer,
+      licenseState,
+      licenseDocumentRef,
+    } = req.body;
+
+    // Validate required fields for profile completion
+    if (!practiceState || typeof practiceState !== "string" || practiceState.trim().length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: "Please select your current State of practice.",
+      });
+    }
+
+    if (!practiceAddress || typeof practiceAddress !== "string" || practiceAddress.trim().length < 5) {
+      return res.status(400).json({
+        success: false,
+        error: "Please enter your current practice, shop, or clinic address.",
+      });
+    }
+
+    if (!yearsOfExperience || typeof yearsOfExperience !== "string" || yearsOfExperience.trim().length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: "Please select your years of experience in practice.",
+      });
+    }
+
+    const db = await getDb();
+
+    const memberRows = await (db as any)
+      .select()
+      .from(members)
+      .where(eq(members.memberAccountId, accountId))
+      .limit(1);
+
+    if (!memberRows || memberRows.length === 0) {
+      return res.status(403).json({
+        success: false,
+        error: "Practice details can only be completed by approved members.",
+      });
+    }
+
+    const member = memberRows[0];
+    if (member.memberStatus !== "active") {
+      return res.status(403).json({
+        success: false,
+        error: "Your membership is not currently active.",
+      });
+    }
+
+    const cleanData = {
+      isCurrentlyPracticing: Boolean(isCurrentlyPracticing),
+      yearsOfExperience: String(yearsOfExperience).trim(),
+      practiceType: String(practiceType || "clinic").trim(),
+      practiceState: String(practiceState).trim(),
+      practiceAddress: String(practiceAddress).trim(),
+      hasLicense: Boolean(hasLicense),
+      licenseNumber: licenseNumber ? String(licenseNumber).trim() : null,
+      licenseIssuer: licenseIssuer ? String(licenseIssuer).trim() : null,
+      licenseState: licenseState ? String(licenseState).trim() : null,
+      licenseDocumentRef: licenseDocumentRef ? String(licenseDocumentRef).trim() : member.licenseDocumentRef,
+      profileCompletedAt: new Date(),
+      updatedAt: new Date(),
+    };
+
+    const updatedRows = await (db as any)
+      .update(members)
+      .set(cleanData)
+      .where(eq(members.id, member.id))
+      .returning();
+
+    const updatedMember = updatedRows[0];
+
+    // Check if member already has passport photo. If yes and no active card exists, auto-issue the ID card!
+    let cardIssued = false;
+    if (updatedMember.passportPhotoRef) {
+      const existingCard = await (db as any)
+        .select()
+        .from(idCards)
+        .where(and(eq(idCards.memberId, member.id), eq(idCards.status, "active")))
+        .limit(1);
+
+      if (!existingCard || existingCard.length === 0) {
+        await issueMemberIdCard(db, member.id);
+        cardIssued = true;
+      }
+    }
+
+    return res.json({
+      success: true,
+      message: "Your practitioner practice details have been saved successfully.",
+      member: updatedMember,
+      cardIssued,
+    });
+  } catch (err) {
+    next(err);
+  }
+});

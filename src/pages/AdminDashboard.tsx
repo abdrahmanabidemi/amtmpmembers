@@ -1155,6 +1155,67 @@ export const AdminDashboard: React.FC = () => {
                       style={{ width: "100%", padding: "0.55rem", borderRadius: "4px", border: "1px solid #cbd5e1", boxSizing: "border-box" }}
                     />
                   </div>
+
+                  {/* Practice Details Display in Admin Modal */}
+                  <div
+                    style={{
+                      backgroundColor: "#f8fafc",
+                      border: "1px solid #e2e8f0",
+                      borderRadius: "6px",
+                      padding: "0.85rem",
+                      marginBottom: "1.25rem",
+                      fontSize: "0.82rem",
+                    }}
+                  >
+                    <div style={{ fontWeight: 800, color: "#0e623a", marginBottom: "0.4rem", textTransform: "uppercase", fontSize: "0.75rem" }}>
+                      Practitioner Practice & License Record
+                    </div>
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
+                      <div>
+                        <span style={{ color: "#64748b" }}>State: </span>
+                        <strong>{editingMember.practiceState || "Not Specified"}</strong>
+                      </div>
+                      <div>
+                        <span style={{ color: "#64748b" }}>Experience: </span>
+                        <strong>{editingMember.yearsOfExperience || "Not Specified"}</strong>
+                      </div>
+                      <div style={{ gridColumn: "1 / -1" }}>
+                        <span style={{ color: "#64748b" }}>Facility Type: </span>
+                        <strong>
+                          {editingMember.practiceType === "clinic"
+                            ? "Clinic / Maternity Centre"
+                            : editingMember.practiceType === "shop"
+                            ? "Herbal Medicine Shop / Store"
+                            : editingMember.practiceType === "home"
+                            ? "Home / Mobile Practice"
+                            : editingMember.practiceType || "Not Specified"}
+                        </strong>
+                      </div>
+                      <div style={{ gridColumn: "1 / -1" }}>
+                        <span style={{ color: "#64748b" }}>Address: </span>
+                        <strong>{editingMember.practiceAddress || "No address provided"}</strong>
+                      </div>
+                      {editingMember.hasLicense && (
+                        <div style={{ gridColumn: "1 / -1", borderTop: "1px dashed #cbd5e1", paddingTop: "0.4rem" }}>
+                          <span style={{ color: "#64748b" }}>License: </span>
+                          <strong>{editingMember.licenseNumber || "Recorded"}</strong>
+                          {editingMember.licenseIssuer && ` (${editingMember.licenseIssuer})`}
+                        </div>
+                      )}
+                      {editingMember.licenseDocumentRef && (
+                        <div style={{ gridColumn: "1 / -1", marginTop: "0.2rem" }}>
+                          <a
+                            href={editingMember.licenseDocumentRef}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ color: "#0e623a", fontWeight: 700, textDecoration: "underline" }}
+                          >
+                            📄 View Attached License / Certificate Document
+                          </a>
+                        </div>
+                      )}
+                    </div>
+                  </div>
                   <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.75rem" }}>
                     <button
                       type="button"

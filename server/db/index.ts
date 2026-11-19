@@ -93,9 +93,33 @@ export async function initPostgresSchema(client: { query?: (...args: any[]) => P
       passport_photo_ref TEXT,
       approval_date TIMESTAMPTZ,
       member_status TEXT NOT NULL DEFAULT 'active',
+      is_currently_practicing BOOLEAN DEFAULT true,
+      years_of_experience TEXT,
+      practice_type TEXT,
+      practice_state TEXT,
+      practice_address TEXT,
+      has_license BOOLEAN DEFAULT false,
+      license_number TEXT,
+      license_issuer TEXT,
+      license_state TEXT,
+      license_document_ref TEXT,
+      profile_completed_at TIMESTAMPTZ,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+
+    -- Safe migration for existing installations
+    ALTER TABLE members ADD COLUMN IF NOT EXISTS is_currently_practicing BOOLEAN DEFAULT true;
+    ALTER TABLE members ADD COLUMN IF NOT EXISTS years_of_experience TEXT;
+    ALTER TABLE members ADD COLUMN IF NOT EXISTS practice_type TEXT;
+    ALTER TABLE members ADD COLUMN IF NOT EXISTS practice_state TEXT;
+    ALTER TABLE members ADD COLUMN IF NOT EXISTS practice_address TEXT;
+    ALTER TABLE members ADD COLUMN IF NOT EXISTS has_license BOOLEAN DEFAULT false;
+    ALTER TABLE members ADD COLUMN IF NOT EXISTS license_number TEXT;
+    ALTER TABLE members ADD COLUMN IF NOT EXISTS license_issuer TEXT;
+    ALTER TABLE members ADD COLUMN IF NOT EXISTS license_state TEXT;
+    ALTER TABLE members ADD COLUMN IF NOT EXISTS license_document_ref TEXT;
+    ALTER TABLE members ADD COLUMN IF NOT EXISTS profile_completed_at TIMESTAMPTZ;
 
     CREATE TABLE IF NOT EXISTS sessions (
       id TEXT PRIMARY KEY,

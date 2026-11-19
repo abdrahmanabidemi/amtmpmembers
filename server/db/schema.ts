@@ -1,4 +1,4 @@
-import { pgTable, serial, text, integer, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, serial, text, integer, timestamp, uniqueIndex, boolean } from "drizzle-orm/pg-core";
 
 /**
  * Administrators Table
@@ -60,6 +60,17 @@ export const members = pgTable(
     passportPhotoRef: text("passport_photo_ref"),
     approvalDate: timestamp("approval_date", { withTimezone: true }),
     memberStatus: text("member_status").notNull().default("active"), // 'active' | 'inactive' | 'suspended' | 'deceased'
+    isCurrentlyPracticing: boolean("is_currently_practicing").default(true),
+    yearsOfExperience: text("years_of_experience"),
+    practiceType: text("practice_type"), // 'clinic' | 'shop' | 'home' | 'other'
+    practiceState: text("practice_state"),
+    practiceAddress: text("practice_address"),
+    hasLicense: boolean("has_license").default(false),
+    licenseNumber: text("license_number"),
+    licenseIssuer: text("license_issuer"),
+    licenseState: text("license_state"),
+    licenseDocumentRef: text("license_document_ref"),
+    profileCompletedAt: timestamp("profile_completed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },

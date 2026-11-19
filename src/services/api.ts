@@ -124,6 +124,17 @@ export const api = {
         memberStatus: string;
         approvalDate?: string | null;
         passportPhotoRef?: string | null;
+        isCurrentlyPracticing?: boolean;
+        yearsOfExperience?: string | null;
+        practiceType?: string | null;
+        practiceState?: string | null;
+        practiceAddress?: string | null;
+        hasLicense?: boolean;
+        licenseNumber?: string | null;
+        licenseIssuer?: string | null;
+        licenseState?: string | null;
+        licenseDocumentRef?: string | null;
+        profileCompletedAt?: string | null;
       } | null;
     }>("/member/auth/me"),
 
@@ -162,7 +173,51 @@ export const api = {
       throw new Error(data?.error || `Upload failed with status ${response.status}`);
     }
 
-    return data as { success: boolean; message: string; passportPhotoRef: string };
+    return data as { success: boolean; message: string; passportPhotoRef: string; cardIssued?: boolean };
+  },
+
+  updateMemberPracticeProfile: (data: {
+    isCurrentlyPracticing?: boolean;
+    yearsOfExperience: string;
+    practiceType?: string;
+    practiceState: string;
+    practiceAddress: string;
+    hasLicense?: boolean;
+    licenseNumber?: string;
+    licenseIssuer?: string;
+    licenseState?: string;
+    licenseDocumentRef?: string;
+  }) =>
+    request<{
+      success: boolean;
+      message: string;
+      member: any;
+      cardIssued?: boolean;
+    }>("/member/auth/practice-profile", {
+      method: "PUT",
+      body: JSON.stringify(data),
+    }),
+
+  uploadMemberLicenseDocument: async (file: File) => {
+    const formData = new FormData();
+    formData.append("document", file);
+
+    const response = await fetch(`${API_BASE}/member/auth/license-document`, {
+      method: "POST",
+      credentials: "include",
+      body: formData,
+    });
+
+    const data = await response.json().catch(() => ({
+      success: false,
+      error: "Unable to parse server response.",
+    }));
+
+    if (!response.ok) {
+      throw new Error(data?.error || `Upload failed with status ${response.status}`);
+    }
+
+    return data as { success: boolean; message: string; licenseDocumentRef: string };
   },
 
   // Admin Authentication
