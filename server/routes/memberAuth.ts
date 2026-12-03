@@ -6,7 +6,18 @@ import { hashPassword, verifyPassword } from "../auth/passwords.js";
 import { createSession, deleteSession, setSessionCookie, clearSessionCookie, extractSessionId } from "../auth/session.js";
 import { requireMember } from "../auth/middleware.js";
 import { authRateLimiter } from "../middleware/rateLimiter.js";
-import { photoUpload, validateImageMagicBytes, documentUpload, validateDocumentMagicBytes } from "../services/fileUpload.js";
+import {
+  photoUpload,
+  validateImageMagicBytes,
+  documentUpload,
+  validateDocumentMagicBytes,
+  detectImageMimeType,
+  detectDocumentMimeType,
+  generatePassportFilename,
+  generateDocumentFilename,
+  saveUploadedFile,
+  deleteUploadedFileByRef,
+} from "../services/fileUpload.js";
 import { issueMemberIdCard } from "../services/idCard.js";
 
 export const memberAuthRouter = Router();
@@ -478,15 +489,15 @@ memberAuthRouter.post(
         });
       }
 
-      if (!req.file) {
+      if (!req.file || !req.file.buffer) {
         return res.status(400).json({
           success: false,
           error: "Please select an image file to upload.",
         });
       }
 
-      // Verify binary magic bytes on disk
-      const isValid = validateImageMagicBytes(req.file.path);
+      // Verify binary magic bytes in memory
+      const isValid = validateImageMagicBytes(req.file.buffer);
       if (!isValid) {
         return res.status(400).json({
           success: false,
@@ -494,7 +505,16 @@ memberAuthRouter.post(
         });
       }
 
-      const photoRef = `/uploads/passports/${req.file.filename}`;
+      const filename = generatePassportFilename(req.file.originalname, req.file.buffer);
+      const mimeType = detectImageMimeType(req.file.buffer);
+      const previousPhotoRef = member.passportPhotoRef;
+
+      const photoRef = await saveUploadedFile(db, {
+        category: "passports",
+        filename,
+        mimeType,
+        buffer: req.file.buffer,
+      });
 
       await (db as any)
         .update(members)
@@ -503,6 +523,11 @@ memberAuthRouter.post(
           updatedAt: new Date(),
         })
         .where(eq(members.id, member.id));
+
+      // Remove old stored photo from DB if replacing
+      if (previousPhotoRef && previousPhotoRef !== photoRef) {
+        await deleteUploadedFileByRef(db, previousPhotoRef);
+      }
 
       // If practice details are already completed, auto-issue ID card if not yet issued
       let cardIssued = false;
@@ -587,14 +612,14 @@ memberAuthRouter.post(
         });
       }
 
-      if (!req.file) {
+      if (!req.file || !req.file.buffer) {
         return res.status(400).json({
           success: false,
           error: "Please select a license or certificate file to upload.",
         });
       }
 
-      const isValid = validateDocumentMagicBytes(req.file.path);
+      const isValid = validateDocumentMagicBytes(req.file.buffer);
       if (!isValid) {
         return res.status(400).json({
           success: false,
@@ -602,7 +627,16 @@ memberAuthRouter.post(
         });
       }
 
-      const docRef = `/uploads/documents/${req.file.filename}`;
+      const filename = generateDocumentFilename(req.file.originalname, req.file.buffer);
+      const mimeType = detectDocumentMimeType(req.file.buffer);
+      const previousDocRef = member.licenseDocumentRef;
+
+      const docRef = await saveUploadedFile(db, {
+        category: "documents",
+        filename,
+        mimeType,
+        buffer: req.file.buffer,
+      });
 
       await (db as any)
         .update(members)
@@ -611,6 +645,10 @@ memberAuthRouter.post(
           updatedAt: new Date(),
         })
         .where(eq(members.id, member.id));
+
+      if (previousDocRef && previousDocRef !== docRef) {
+        await deleteUploadedFileByRef(db, previousDocRef);
+      }
 
       return res.json({
         success: true,

@@ -5,7 +5,14 @@ import { members, memberAccounts, idCards } from "../db/schema.js";
 import { requireAdmin } from "../auth/middleware.js";
 import { generateNextRegistrationNumber } from "../services/registrationNumber.js";
 import { hashPassword } from "../auth/passwords.js";
-import { photoUpload, validateImageMagicBytes } from "../services/fileUpload.js";
+import {
+  photoUpload,
+  validateImageMagicBytes,
+  detectImageMimeType,
+  generatePassportFilename,
+  saveUploadedFile,
+  deleteUploadedFileByRef,
+} from "../services/fileUpload.js";
 
 export const adminMembersRouter = Router();
 
@@ -386,12 +393,12 @@ adminMembersRouter.post(
         return res.status(400).json({ success: false, error: "Invalid member ID." });
       }
 
-      if (!req.file) {
+      if (!req.file || !req.file.buffer) {
         return res.status(400).json({ success: false, error: "Please select an image file to upload." });
       }
 
-      // Verify binary magic bytes on disk
-      const isValid = validateImageMagicBytes(req.file.path);
+      // Verify binary magic bytes in memory
+      const isValid = validateImageMagicBytes(req.file.buffer);
       if (!isValid) {
         return res.status(400).json({
           success: false,
@@ -400,7 +407,27 @@ adminMembersRouter.post(
       }
 
       const db = await getDb();
-      const photoRef = `/uploads/passports/${req.file.filename}`;
+
+      const existingRows = await (db as any)
+        .select({ id: members.id, passportPhotoRef: members.passportPhotoRef })
+        .from(members)
+        .where(eq(members.id, memberId))
+        .limit(1);
+
+      if (!existingRows || existingRows.length === 0) {
+        return res.status(404).json({ success: false, error: "Member not found." });
+      }
+
+      const previousPhotoRef = existingRows[0].passportPhotoRef;
+      const filename = generatePassportFilename(req.file.originalname, req.file.buffer);
+      const mimeType = detectImageMimeType(req.file.buffer);
+
+      const photoRef = await saveUploadedFile(db, {
+        category: "passports",
+        filename,
+        mimeType,
+        buffer: req.file.buffer,
+      });
 
       const updated = await (db as any)
         .update(members)
@@ -411,8 +438,8 @@ adminMembersRouter.post(
         .where(eq(members.id, memberId))
         .returning();
 
-      if (!updated || updated.length === 0) {
-        return res.status(404).json({ success: false, error: "Member not found." });
+      if (previousPhotoRef && previousPhotoRef !== photoRef) {
+        await deleteUploadedFileByRef(db, previousPhotoRef);
       }
 
       return res.json({

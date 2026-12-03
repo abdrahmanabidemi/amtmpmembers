@@ -3,7 +3,10 @@ import cors from "cors";
 import cookieParser from "cookie-parser";
 import helmet from "helmet";
 import path from "path";
+import { and, eq } from "drizzle-orm";
 import { config } from "./config.js";
+import { getDb } from "./db/index.js";
+import { uploadedFiles } from "./db/schema.js";
 import { healthRouter } from "./routes/health.js";
 import { adminAuthRouter } from "./routes/adminAuth.js";
 import { memberAuthRouter } from "./routes/memberAuth.js";
@@ -42,7 +45,44 @@ export function createApp() {
   app.use(express.urlencoded({ extended: true }));
   app.use(cookieParser());
 
-  // Static uploads directory for passport photos
+  // Serve uploaded passport photos & license documents from PostgreSQL (serverless-safe),
+  // with fallback to local disk directory for any legacy files.
+  app.get("/uploads/:category/:filename", async (req, res, next) => {
+    try {
+      const { category, filename } = req.params;
+      if (
+        (category !== "passports" && category !== "documents") ||
+        !/^[a-zA-Z0-9._-]+$/.test(filename)
+      ) {
+        return res.status(404).json({ success: false, error: "File not found." });
+      }
+
+      const db = await getDb();
+      const rows = await (db as any)
+        .select({
+          mimeType: uploadedFiles.mimeType,
+          dataBase64: uploadedFiles.dataBase64,
+        })
+        .from(uploadedFiles)
+        .where(and(eq(uploadedFiles.category, category), eq(uploadedFiles.filename, filename)))
+        .limit(1);
+
+      if (rows && rows.length > 0) {
+        const fileBuffer = Buffer.from(rows[0].dataBase64, "base64");
+        res.setHeader("Content-Type", rows[0].mimeType);
+        res.setHeader("Content-Length", String(fileBuffer.length));
+        res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        return res.status(200).send(fileBuffer);
+      }
+
+      return next();
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  // Fallback static uploads directory for legacy local files
   app.use("/uploads", express.static(path.resolve(process.cwd(), "uploads")));
 
   // API Routes

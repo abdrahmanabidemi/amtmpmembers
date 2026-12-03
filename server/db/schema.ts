@@ -152,6 +152,27 @@ export const monthlyDues = pgTable(
   })
 );
 
+/**
+ * Uploaded Files Table
+ * Stores passport photos and optional license documents in PostgreSQL so uploads work
+ * reliably on read-only serverless platforms (such as Netlify Functions) and survive redeploys.
+ */
+export const uploadedFiles = pgTable(
+  "uploaded_files",
+  {
+    id: serial("id").primaryKey(),
+    category: text("category").notNull(), // 'passports' | 'documents'
+    filename: text("filename").notNull().unique(),
+    mimeType: text("mime_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    dataBase64: text("data_base64").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => ({
+    uploadedFileFilenameIdx: uniqueIndex("uploaded_file_filename_idx").on(table.filename),
+  })
+);
+
 // Type exports
 export type Administrator = typeof administrators.$inferSelect;
 export type NewAdministrator = typeof administrators.$inferInsert;
@@ -170,3 +191,6 @@ export type NewIdCard = typeof idCards.$inferInsert;
 
 export type MonthlyDue = typeof monthlyDues.$inferSelect;
 export type NewMonthlyDue = typeof monthlyDues.$inferInsert;
+
+export type UploadedFile = typeof uploadedFiles.$inferSelect;
+export type NewUploadedFile = typeof uploadedFiles.$inferInsert;

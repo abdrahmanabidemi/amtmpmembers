@@ -160,6 +160,16 @@ export async function initPostgresSchema(client: { query?: (...args: any[]) => P
       recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       UNIQUE (member_id, month, year)
     );
+
+    CREATE TABLE IF NOT EXISTS uploaded_files (
+      id SERIAL PRIMARY KEY,
+      category TEXT NOT NULL,
+      filename TEXT NOT NULL UNIQUE,
+      mime_type TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL,
+      data_base64 TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
   `;
 
   if (typeof client.exec === "function") {

@@ -6,7 +6,9 @@ let serverlessHandler: any = null;
 function getHandler() {
   if (!serverlessHandler) {
     const app = createApp();
-    serverlessHandler = serverless(app);
+    serverlessHandler = serverless(app, {
+      binary: ["image/*", "application/pdf", "application/octet-stream"],
+    });
   }
   return serverlessHandler;
 }
@@ -71,12 +73,7 @@ async function buildEventFromRequest(request: Request) {
   if (request.body && request.method !== "GET" && request.method !== "HEAD") {
     if (isBinary) {
       const buffer = await request.arrayBuffer();
-      const bytes = new Uint8Array(buffer);
-      let binaryString = "";
-      for (let i = 0; i < bytes.length; i++) {
-        binaryString += String.fromCharCode(bytes[i]);
-      }
-      body = btoa(binaryString);
+      body = Buffer.from(buffer).toString("base64");
       isBase64Encoded = true;
     } else {
       body = await request.text();
@@ -115,12 +112,7 @@ function buildResponseFromResult(result: any): Response {
   let body: any = null;
   if (result.body != null) {
     if (result.isBase64Encoded) {
-      const binaryString = atob(result.body);
-      const bytes = new Uint8Array(binaryString.length);
-      for (let i = 0; i < binaryString.length; i++) {
-        bytes[i] = binaryString.charCodeAt(i);
-      }
-      body = bytes;
+      body = Buffer.from(result.body, "base64");
     } else {
       body = result.body;
     }
