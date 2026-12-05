@@ -105,6 +105,38 @@ export const api = {
       method: "POST",
     }),
 
+  requestMemberPasswordReset: (email: string) =>
+    request<{
+      success: boolean;
+      message: string;
+      devPreview?: { resetCode: string; resetUrl: string };
+    }>("/member/auth/forgot-password", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    }),
+
+  resetMemberPassword: (data: {
+    token?: string;
+    email?: string;
+    code?: string;
+    newPassword: string;
+    confirmPassword: string;
+  }) =>
+    request<{ success: boolean; message: string }>("/member/auth/reset-password", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  changeMemberPassword: (data: {
+    currentPassword: string;
+    newPassword: string;
+    confirmPassword: string;
+  }) =>
+    request<{ success: boolean; message: string }>("/member/auth/password", {
+      method: "PUT",
+      body: JSON.stringify(data),
+    }),
+
   getMemberMe: () =>
     request<{
       success: boolean;
@@ -329,6 +361,32 @@ export const api = {
 
     return data as { success: boolean; message: string; passportPhotoRef: string };
   },
+
+  adminResetMemberPassword: (
+    id: number,
+    data: {
+      mode: "link" | "temp_password";
+      customPassword?: string;
+      sendEmail?: boolean;
+    }
+  ) =>
+    request<{
+      success: boolean;
+      mode: "link" | "temp_password";
+      memberName: string;
+      registrationNumber?: string | null;
+      email: string;
+      phone?: string | null;
+      resetUrl?: string;
+      resetCode?: string;
+      expiresAt?: string;
+      emailSent?: boolean;
+      temporaryPassword?: string;
+      message: string;
+    }>(`/admin/members/${id}/reset-password`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
 
   // --- Step 3: Admin ID Cards ---
   getIdCards: (params?: { memberId?: number; status?: string }) => {

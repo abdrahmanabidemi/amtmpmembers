@@ -1,7 +1,7 @@
 import { Router } from "express";
-import { eq, or, and } from "drizzle-orm";
+import { eq, or, and, gt, isNull } from "drizzle-orm";
 import { getDb } from "../db/index.js";
-import { memberAccounts, members, idCards } from "../db/schema.js";
+import { memberAccounts, members, idCards, passwordResetTokens } from "../db/schema.js";
 import { hashPassword, verifyPassword } from "../auth/passwords.js";
 import { createSession, deleteSession, setSessionCookie, clearSessionCookie, extractSessionId } from "../auth/session.js";
 import { requireMember } from "../auth/middleware.js";
@@ -19,6 +19,17 @@ import {
   deleteUploadedFileByRef,
 } from "../services/fileUpload.js";
 import { issueMemberIdCard } from "../services/idCard.js";
+import {
+  createPasswordResetToken,
+  findLatestActiveResetToken,
+  MAX_RESET_ATTEMPTS,
+  MEMBER_RESET_EXPIRY_MINUTES,
+  resolveAppBaseUrl,
+  revokeMemberSessions,
+  sha256Hex,
+} from "../services/passwordReset.js";
+import { sendPasswordResetEmail } from "../services/email.js";
+import { config } from "../config.js";
 
 export const memberAuthRouter = Router();
 
@@ -769,6 +780,307 @@ memberAuthRouter.put("/practice-profile", requireMember, async (req, res, next) 
       message: "Your practitioner practice details have been saved successfully.",
       member: updatedMember,
       cardIssued,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * Member Self-Service: Request Password Reset (Email Link + 6-Digit Code)
+ */
+memberAuthRouter.post("/forgot-password", authRateLimiter, async (req, res, next) => {
+  try {
+    const rawEmail = req.body?.email;
+    if (!rawEmail || typeof rawEmail !== "string" || !EMAIL_REGEX.test(rawEmail.trim())) {
+      return res.status(400).json({
+        success: false,
+        error: "Please enter a valid registered email address.",
+      });
+    }
+
+    if (config.isProduction && !config.resendApiKey) {
+      return res.status(503).json({
+        success: false,
+        error:
+          "Automated email reset is still being configured. Please contact the AMTMP administrator via WhatsApp or phone for an instant password reset link.",
+      });
+    }
+
+    const cleanEmail = rawEmail.trim().toLowerCase();
+    const db = await getDb();
+
+    const accountRows = await (db as any)
+      .select({
+        id: memberAccounts.id,
+        fullName: memberAccounts.fullName,
+        email: memberAccounts.email,
+      })
+      .from(memberAccounts)
+      .where(eq(memberAccounts.email, cleanEmail))
+      .limit(1);
+
+    const uniformMessage =
+      "If an AMTMP account exists for that email address, we have sent a 6-digit reset code and reset link. Please check your inbox and spam folder.";
+
+    if (!accountRows || accountRows.length === 0) {
+      return res.json({
+        success: true,
+        message: uniformMessage,
+      });
+    }
+
+    const account = accountRows[0];
+    const { rawToken, rawCode } = await createPasswordResetToken(
+      db,
+      account.id,
+      "member",
+      MEMBER_RESET_EXPIRY_MINUTES
+    );
+
+    const baseUrl = resolveAppBaseUrl(req);
+    const resetUrl = `${baseUrl}/reset-password?token=${encodeURIComponent(rawToken)}`;
+
+    const emailResult = await sendPasswordResetEmail({
+      to: account.email,
+      fullName: account.fullName,
+      resetUrl,
+      resetCode: rawCode,
+      expiresMinutes: MEMBER_RESET_EXPIRY_MINUTES,
+    });
+
+    if (!emailResult.sent && config.isProduction) {
+      return res.status(502).json({
+        success: false,
+        error:
+          "We could not deliver the reset email right now. Please try again shortly or contact the AMTMP administrator for an immediate reset.",
+      });
+    }
+
+    return res.json({
+      success: true,
+      message: uniformMessage,
+      ...(!config.isProduction && !config.resendApiKey
+        ? {
+            devPreview: {
+              resetCode: rawCode,
+              resetUrl,
+            },
+          }
+        : {}),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * Member Self-Service: Complete Password Reset (via URL Token OR Email + 6-Digit Code)
+ */
+memberAuthRouter.post("/reset-password", authRateLimiter, async (req, res, next) => {
+  try {
+    const { token, email, code, newPassword, confirmPassword } = req.body || {};
+
+    if (!newPassword || typeof newPassword !== "string" || newPassword.length < 8) {
+      return res.status(400).json({
+        success: false,
+        error: "New password must be at least 8 characters long.",
+      });
+    }
+
+    if (confirmPassword !== undefined && newPassword !== confirmPassword) {
+      return res.status(400).json({
+        success: false,
+        error: "Passwords do not match. Please enter the same new password in both fields.",
+      });
+    }
+
+    const db = await getDb();
+    let tokenRecord: any = null;
+
+    if (token && typeof token === "string" && token.trim().length >= 16) {
+      const tokenHash = sha256Hex(token.trim());
+      const rows = await (db as any)
+        .select()
+        .from(passwordResetTokens)
+        .where(
+          and(
+            eq(passwordResetTokens.tokenHash, tokenHash),
+            isNull(passwordResetTokens.usedAt),
+            gt(passwordResetTokens.expiresAt, new Date())
+          )
+        )
+        .limit(1);
+
+      if (!rows || rows.length === 0) {
+        return res.status(400).json({
+          success: false,
+          error: "This password reset link is invalid or has expired. Please request a new reset link.",
+        });
+      }
+      tokenRecord = rows[0];
+    } else if (email && code) {
+      const cleanEmail = String(email).trim().toLowerCase();
+      const cleanCode = String(code).trim().replace(/\s+/g, "");
+
+      if (!EMAIL_REGEX.test(cleanEmail) || !/^\d{6}$/.test(cleanCode)) {
+        return res.status(400).json({
+          success: false,
+          error: "Please enter your registered email address and the 6-digit reset code.",
+        });
+      }
+
+      const accountRows = await (db as any)
+        .select({ id: memberAccounts.id })
+        .from(memberAccounts)
+        .where(eq(memberAccounts.email, cleanEmail))
+        .limit(1);
+
+      if (!accountRows || accountRows.length === 0) {
+        return res.status(400).json({
+          success: false,
+          error: "Invalid or expired reset code. Please check the code or request a new one.",
+        });
+      }
+
+      const activeRecord = await findLatestActiveResetToken(db, accountRows[0].id);
+      if (!activeRecord) {
+        return res.status(400).json({
+          success: false,
+          error: "Invalid or expired reset code. Please request a new reset code.",
+        });
+      }
+
+      if (activeRecord.attempts >= MAX_RESET_ATTEMPTS) {
+        return res.status(400).json({
+          success: false,
+          error: "Too many incorrect attempts. Please request a fresh password reset code.",
+        });
+      }
+
+      if (sha256Hex(cleanCode) !== activeRecord.codeHash) {
+        const nextAttempts = (activeRecord.attempts || 0) + 1;
+        await (db as any)
+          .update(passwordResetTokens)
+          .set({
+            attempts: nextAttempts,
+            ...(nextAttempts >= MAX_RESET_ATTEMPTS ? { usedAt: new Date() } : {}),
+          })
+          .where(eq(passwordResetTokens.id, activeRecord.id));
+
+        return res.status(400).json({
+          success: false,
+          error:
+            nextAttempts >= MAX_RESET_ATTEMPTS
+              ? "Too many incorrect attempts. Please request a new password reset code."
+              : "Incorrect 6-digit reset code. Please check your email and try again.",
+        });
+      }
+
+      tokenRecord = activeRecord;
+    } else {
+      return res.status(400).json({
+        success: false,
+        error: "Please provide a valid reset link token or your email and 6-digit reset code.",
+      });
+    }
+
+    const newPasswordHash = await hashPassword(newPassword);
+
+    await (db as any)
+      .update(memberAccounts)
+      .set({
+        passwordHash: newPasswordHash,
+        updatedAt: new Date(),
+      })
+      .where(eq(memberAccounts.id, tokenRecord.memberAccountId));
+
+    // Mark reset token used so it cannot be replayed
+    await (db as any)
+      .update(passwordResetTokens)
+      .set({ usedAt: new Date() })
+      .where(eq(passwordResetTokens.id, tokenRecord.id));
+
+    // Invalidate all active sessions for security
+    await revokeMemberSessions(db, tokenRecord.memberAccountId);
+
+    return res.json({
+      success: true,
+      message: "Your password has been reset successfully. You can now log in with your new password.",
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * Member Self-Service: Change Password While Logged In
+ */
+memberAuthRouter.put("/password", requireMember, async (req, res, next) => {
+  try {
+    const accountId = req.user!.id;
+    const { currentPassword, newPassword, confirmPassword } = req.body || {};
+
+    if (!currentPassword || typeof currentPassword !== "string") {
+      return res.status(400).json({
+        success: false,
+        error: "Please enter your current password.",
+      });
+    }
+
+    if (!newPassword || typeof newPassword !== "string" || newPassword.length < 8) {
+      return res.status(400).json({
+        success: false,
+        error: "New password must be at least 8 characters long.",
+      });
+    }
+
+    if (confirmPassword !== undefined && newPassword !== confirmPassword) {
+      return res.status(400).json({
+        success: false,
+        error: "New passwords do not match.",
+      });
+    }
+
+    const db = await getDb();
+    const accountRows = await (db as any)
+      .select()
+      .from(memberAccounts)
+      .where(eq(memberAccounts.id, accountId))
+      .limit(1);
+
+    if (!accountRows || accountRows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        error: "Member account not found.",
+      });
+    }
+
+    const account = accountRows[0];
+    const isCurrentValid = await verifyPassword(currentPassword, account.passwordHash);
+    if (!isCurrentValid) {
+      return res.status(400).json({
+        success: false,
+        error: "Your current password is incorrect.",
+      });
+    }
+
+    const newPasswordHash = await hashPassword(newPassword);
+    await (db as any)
+      .update(memberAccounts)
+      .set({
+        passwordHash: newPasswordHash,
+        updatedAt: new Date(),
+      })
+      .where(eq(memberAccounts.id, accountId));
+
+    // Keep current session signed in, revoke any other devices
+    const currentSessionId = extractSessionId(req);
+    await revokeMemberSessions(db, accountId, currentSessionId);
+
+    return res.json({
+      success: true,
+      message: "Your password has been updated successfully.",
     });
   } catch (err) {
     next(err);

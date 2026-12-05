@@ -13,17 +13,35 @@ export const UPLOAD_DIR_DOCS = path.resolve(process.cwd(), "uploads", "documents
 // and are persisted permanently in PostgreSQL instead of ephemeral container disk.
 const memoryStorage = multer.memoryStorage();
 
-// File filter based on MIME type and extension for passport photos
+// File filter for passport photos:
+// Accepts JPG, JPEG, JFIF, PNG, and WebP. Also permits extensionless mobile gallery files
+// (or generic application/octet-stream MIME) so binary magic bytes perform the authoritative check,
+// while strictly rejecting explicitly non-image extensions (.txt, .pdf, .exe, etc.).
 const fileFilter: multer.Options["fileFilter"] = (_req, file, cb) => {
-  const allowedMime = ["image/jpeg", "image/jpg", "image/pjpeg", "image/png"];
-  const ext = path.extname(file.originalname).toLowerCase();
-  const allowedExt = [".jpg", ".jpeg", ".jfif", ".png"];
+  const mime = (file.mimetype || "").toLowerCase();
+  const ext = path.extname(file.originalname || "").toLowerCase();
+  const allowedImageExt = [".jpg", ".jpeg", ".jfif", ".png", ".webp"];
+  const allowedImageMime = [
+    "image/jpeg",
+    "image/jpg",
+    "image/pjpeg",
+    "image/png",
+    "image/webp",
+    "application/octet-stream",
+    "",
+  ];
 
-  if (allowedMime.includes(file.mimetype.toLowerCase()) && allowedExt.includes(ext)) {
-    cb(null, true);
-  } else {
-    cb(new Error("Unsupported file type. Only JPG/JPEG and PNG images are supported."));
+  // If an explicit file extension is present, it must be an allowed image extension
+  if (ext && !allowedImageExt.includes(ext)) {
+    return cb(new Error("Unsupported file type. Only JPG, PNG, and WebP images are supported."));
   }
+
+  // If MIME is present and not a generic octet-stream, it must be an allowed image MIME
+  if (mime && !allowedImageMime.includes(mime)) {
+    return cb(new Error("Unsupported file type. Only JPG, PNG, and WebP images are supported."));
+  }
+
+  return cb(null, true);
 };
 
 export const photoUpload = multer({
@@ -36,15 +54,29 @@ export const photoUpload = multer({
 
 // File filter for license/certificate documents
 const docFilter: multer.Options["fileFilter"] = (_req, file, cb) => {
-  const allowedMime = ["image/jpeg", "image/jpg", "image/pjpeg", "image/png", "application/pdf"];
-  const ext = path.extname(file.originalname).toLowerCase();
-  const allowedExt = [".jpg", ".jpeg", ".jfif", ".png", ".pdf"];
+  const mime = (file.mimetype || "").toLowerCase();
+  const ext = path.extname(file.originalname || "").toLowerCase();
+  const allowedDocExt = [".jpg", ".jpeg", ".jfif", ".png", ".webp", ".pdf"];
+  const allowedDocMime = [
+    "image/jpeg",
+    "image/jpg",
+    "image/pjpeg",
+    "image/png",
+    "image/webp",
+    "application/pdf",
+    "application/octet-stream",
+    "",
+  ];
 
-  if (allowedMime.includes(file.mimetype.toLowerCase()) && allowedExt.includes(ext)) {
-    cb(null, true);
-  } else {
-    cb(new Error("Unsupported document type. Only JPG, PNG, and PDF documents are supported."));
+  if (ext && !allowedDocExt.includes(ext)) {
+    return cb(new Error("Unsupported document type. Only JPG, PNG, WebP, and PDF documents are supported."));
   }
+
+  if (mime && !allowedDocMime.includes(mime)) {
+    return cb(new Error("Unsupported document type. Only JPG, PNG, WebP, and PDF documents are supported."));
+  }
+
+  return cb(null, true);
 };
 
 export const documentUpload = multer({
@@ -57,12 +89,12 @@ export const documentUpload = multer({
 
 function readHeaderBytes(input: Buffer | string): Buffer | null {
   if (Buffer.isBuffer(input)) {
-    return input.length >= 4 ? input.subarray(0, Math.min(8, input.length)) : null;
+    return input.length >= 4 ? input.subarray(0, Math.min(12, input.length)) : null;
   }
   if (!fs.existsSync(input)) return null;
-  const buffer = Buffer.alloc(8);
+  const buffer = Buffer.alloc(12);
   const fd = fs.openSync(input, "r");
-  const bytesRead = fs.readSync(fd, buffer, 0, 8, 0);
+  const bytesRead = fs.readSync(fd, buffer, 0, 12, 0);
   fs.closeSync(fd);
   return bytesRead >= 4 ? buffer.subarray(0, bytesRead) : null;
 }
@@ -85,6 +117,21 @@ function isPngBytes(buffer: Buffer): boolean {
   );
 }
 
+function isWebpBytes(buffer: Buffer): boolean {
+  // RIFF....WEBP
+  return (
+    buffer.length >= 12 &&
+    buffer[0] === 0x52 &&
+    buffer[1] === 0x49 &&
+    buffer[2] === 0x46 &&
+    buffer[3] === 0x46 &&
+    buffer[8] === 0x57 &&
+    buffer[9] === 0x45 &&
+    buffer[10] === 0x42 &&
+    buffer[11] === 0x50
+  );
+}
+
 function isPdfBytes(buffer: Buffer): boolean {
   return (
     buffer.length >= 4 &&
@@ -101,44 +148,54 @@ function isPdfBytes(buffer: Buffer): boolean {
 export function validateImageMagicBytes(input: Buffer | string): boolean {
   const buffer = readHeaderBytes(input);
   if (!buffer) return false;
-  return isJpegBytes(buffer) || isPngBytes(buffer);
+  return isJpegBytes(buffer) || isPngBytes(buffer) || isWebpBytes(buffer);
 }
 
 /**
- * Validates actual binary magic bytes of a JPG, PNG, or PDF buffer or file path.
+ * Validates actual binary magic bytes of a JPG, PNG, WebP, or PDF buffer or file path.
  */
 export function validateDocumentMagicBytes(input: Buffer | string): boolean {
   const buffer = readHeaderBytes(input);
   if (!buffer) return false;
-  return isJpegBytes(buffer) || isPngBytes(buffer) || isPdfBytes(buffer);
+  return isJpegBytes(buffer) || isPngBytes(buffer) || isWebpBytes(buffer) || isPdfBytes(buffer);
 }
 
 export function detectImageMimeType(buffer: Buffer): string {
-  return isPngBytes(buffer) ? "image/png" : "image/jpeg";
+  if (isPngBytes(buffer)) return "image/png";
+  if (isWebpBytes(buffer)) return "image/webp";
+  return "image/jpeg";
 }
 
 export function detectDocumentMimeType(buffer: Buffer): string {
   if (isPdfBytes(buffer)) return "application/pdf";
   if (isPngBytes(buffer)) return "image/png";
+  if (isWebpBytes(buffer)) return "image/webp";
   return "image/jpeg";
 }
 
 export function generatePassportFilename(originalName: string, buffer?: Buffer): string {
-  const ext = path.extname(originalName).toLowerCase();
-  const isPng = buffer ? isPngBytes(buffer) : ext === ".png";
-  const cleanExt = isPng ? ".png" : ".jpg";
+  const ext = path.extname(originalName || "").toLowerCase();
+  let cleanExt = ".jpg";
+  if (buffer) {
+    if (isPngBytes(buffer)) cleanExt = ".png";
+    else if (isWebpBytes(buffer)) cleanExt = ".webp";
+    else cleanExt = ".jpg";
+  } else if (ext === ".png" || ext === ".webp") {
+    cleanExt = ext;
+  }
   const uniqueSuffix = `${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
   return `passport_${uniqueSuffix}${cleanExt}`;
 }
 
 export function generateDocumentFilename(originalName: string, buffer?: Buffer): string {
-  const ext = path.extname(originalName).toLowerCase();
+  const ext = path.extname(originalName || "").toLowerCase();
   let cleanExt = ".jpg";
   if (buffer) {
     if (isPdfBytes(buffer)) cleanExt = ".pdf";
     else if (isPngBytes(buffer)) cleanExt = ".png";
+    else if (isWebpBytes(buffer)) cleanExt = ".webp";
     else cleanExt = ".jpg";
-  } else if ([".jpg", ".jpeg", ".png", ".pdf"].includes(ext)) {
+  } else if ([".jpg", ".jpeg", ".png", ".webp", ".pdf"].includes(ext)) {
     cleanExt = ext === ".jpeg" ? ".jpg" : ext;
   }
   const uniqueSuffix = `${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;

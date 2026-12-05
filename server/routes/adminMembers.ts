@@ -13,6 +13,14 @@ import {
   saveUploadedFile,
   deleteUploadedFileByRef,
 } from "../services/fileUpload.js";
+import {
+  ADMIN_RESET_EXPIRY_MINUTES,
+  createPasswordResetToken,
+  generateTemporaryPassword,
+  resolveAppBaseUrl,
+  revokeMemberSessions,
+} from "../services/passwordReset.js";
+import { sendPasswordResetEmail } from "../services/email.js";
 
 export const adminMembersRouter = Router();
 
@@ -452,3 +460,116 @@ adminMembersRouter.post(
     }
   }
 );
+
+/**
+ * Admin-Assisted Member Password Reset
+ * Allows an administrator to either:
+ *  - mode: "link" -> generate a 24-hour one-time reset link + 6-digit code (to share via WhatsApp/SMS or email)
+ *  - mode: "temp_password" -> immediately set a temporary password for the member
+ */
+adminMembersRouter.post("/:id/reset-password", async (req, res, next) => {
+  try {
+    const memberId = parseInt(req.params.id, 10);
+    if (isNaN(memberId)) {
+      return res.status(400).json({ success: false, error: "Invalid member ID." });
+    }
+
+    const mode = req.body?.mode === "temp_password" ? "temp_password" : "link";
+    const sendEmailFlag = Boolean(req.body?.sendEmail);
+    const customPassword = typeof req.body?.customPassword === "string" ? req.body.customPassword.trim() : "";
+
+    const db = await getDb();
+
+    const rows = await (db as any)
+      .select({
+        memberId: members.id,
+        memberAccountId: members.memberAccountId,
+        fullName: members.fullName,
+        registrationNumber: members.registrationNumber,
+        email: memberAccounts.email,
+        phone: memberAccounts.phone,
+      })
+      .from(members)
+      .innerJoin(memberAccounts, eq(members.memberAccountId, memberAccounts.id))
+      .where(eq(members.id, memberId))
+      .limit(1);
+
+    if (!rows || rows.length === 0) {
+      return res.status(404).json({ success: false, error: "Member not found." });
+    }
+
+    const member = rows[0];
+
+    if (mode === "temp_password") {
+      if (customPassword && customPassword.length < 8) {
+        return res.status(400).json({
+          success: false,
+          error: "Temporary password must be at least 8 characters long.",
+        });
+      }
+
+      const tempPassword = customPassword || generateTemporaryPassword();
+      const newHash = await hashPassword(tempPassword);
+
+      await (db as any)
+        .update(memberAccounts)
+        .set({
+          passwordHash: newHash,
+          updatedAt: new Date(),
+        })
+        .where(eq(memberAccounts.id, member.memberAccountId));
+
+      await revokeMemberSessions(db, member.memberAccountId);
+
+      return res.json({
+        success: true,
+        mode: "temp_password",
+        memberName: member.fullName,
+        registrationNumber: member.registrationNumber,
+        email: member.email,
+        phone: member.phone,
+        temporaryPassword: tempPassword,
+        message: `Temporary password set for ${member.fullName}. Share it with the member so they can log in.`,
+      });
+    }
+
+    // Default mode: "link" -> 24-hour reset link + 6-digit code
+    const { rawToken, rawCode, expiresAt } = await createPasswordResetToken(
+      db,
+      member.memberAccountId,
+      "admin",
+      ADMIN_RESET_EXPIRY_MINUTES
+    );
+
+    const baseUrl = resolveAppBaseUrl(req);
+    const resetUrl = `${baseUrl}/reset-password?token=${encodeURIComponent(rawToken)}`;
+
+    let emailSent = false;
+    if (sendEmailFlag && member.email) {
+      const emailRes = await sendPasswordResetEmail({
+        to: member.email,
+        fullName: member.fullName,
+        resetUrl,
+        resetCode: rawCode,
+        expiresMinutes: ADMIN_RESET_EXPIRY_MINUTES,
+      });
+      emailSent = emailRes.sent && emailRes.configured;
+    }
+
+    return res.json({
+      success: true,
+      mode: "link",
+      memberName: member.fullName,
+      registrationNumber: member.registrationNumber,
+      email: member.email,
+      phone: member.phone,
+      resetUrl,
+      resetCode: rawCode,
+      expiresAt,
+      emailSent,
+      message: `One-time password reset link and code generated for ${member.fullName} (valid for 24 hours).`,
+    });
+  } catch (err) {
+    next(err);
+  }
+});

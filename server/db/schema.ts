@@ -173,6 +173,30 @@ export const uploadedFiles = pgTable(
   })
 );
 
+/**
+ * Password Reset Tokens Table
+ * Stores hashed one-time reset tokens and 6-digit codes for member password recovery.
+ */
+export const passwordResetTokens = pgTable(
+  "password_reset_tokens",
+  {
+    id: serial("id").primaryKey(),
+    memberAccountId: integer("member_account_id")
+      .references(() => memberAccounts.id, { onDelete: "cascade" })
+      .notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    codeHash: text("code_hash").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    attempts: integer("attempts").notNull().default(0),
+    createdBy: text("created_by").notNull().default("member"), // 'member' | 'admin'
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => ({
+    resetTokenHashIdx: uniqueIndex("password_reset_token_hash_idx").on(table.tokenHash),
+  })
+);
+
 // Type exports
 export type Administrator = typeof administrators.$inferSelect;
 export type NewAdministrator = typeof administrators.$inferInsert;
@@ -194,3 +218,6 @@ export type NewMonthlyDue = typeof monthlyDues.$inferInsert;
 
 export type UploadedFile = typeof uploadedFiles.$inferSelect;
 export type NewUploadedFile = typeof uploadedFiles.$inferInsert;
+
+export type PasswordResetToken = typeof passwordResetTokens.$inferSelect;
+export type NewPasswordResetToken = typeof passwordResetTokens.$inferInsert;

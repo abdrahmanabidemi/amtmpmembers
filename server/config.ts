@@ -45,4 +45,13 @@ export const config = {
   corsOrigin: process.env.CORS_ORIGIN || "http://localhost:5173",
   sessionMaxAgeMs: 7 * 24 * 60 * 60 * 1000, // 7 days
   sessionCookieName: "amtmp_session_id",
+  get resendApiKey(): string {
+    return (process.env.RESEND_API_KEY || "").trim();
+  },
+  get emailFrom(): string {
+    return (process.env.EMAIL_FROM || "AMTMP Registry <onboarding@resend.dev>").trim();
+  },
+  get appBaseUrl(): string {
+    return (process.env.APP_BASE_URL || process.env.URL || "").trim().replace(/\/+$/, "");
+  },
 };

@@ -8,6 +8,7 @@ import { Register } from "./pages/Register";
 import { PublicSearch } from "./pages/PublicSearch";
 import { AdminLogin } from "./pages/AdminLogin";
 import { MemberLogin } from "./pages/MemberLogin";
+import { ResetPassword } from "./pages/ResetPassword";
 import { AdminDashboard } from "./pages/AdminDashboard";
 import { MemberDashboard } from "./pages/MemberDashboard";
 import { PublicVerification } from "./pages/PublicVerification";
@@ -29,6 +30,7 @@ export const App: React.FC = () => {
             <Route path="/terms" element={<TermsOfService />} />
             <Route path="/admin/login" element={<AdminLogin />} />
             <Route path="/member/login" element={<MemberLogin />} />
+            <Route path="/reset-password" element={<ResetPassword />} />
             
             <Route
               path="/admin/dashboard"

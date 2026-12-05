@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../services/api";
 import { LoadingSpinner } from "../components/LoadingSpinner";
 import { ErrorAlert } from "../components/ErrorAlert";
 import { Logo } from "../components/Logo";
 import { useEscapeKey } from "../hooks/useEscapeKey";
+import { compressImageForUpload } from "../utils/imageCompress";
 
 const NIGERIAN_STATES = [
   "Abia", "Adamawa", "Akwa Ibom", "Anambra", "Bauchi", "Bayelsa", "Benue", "Borno",
@@ -36,11 +37,20 @@ export const MemberDashboard: React.FC = () => {
   const [editForm, setEditForm] = useState({ email: "", phone: "" });
   const [editLoading, setEditLoading] = useState(false);
 
+  // Self-Service Change Password state
+  const [showChangePasswordModal, setShowChangePasswordModal] = useState(false);
+  const [passwordForm, setPasswordForm] = useState({ currentPassword: "", newPassword: "", confirmPassword: "" });
+  const [passwordLoading, setPasswordLoading] = useState(false);
+  const [passwordModalError, setPasswordModalError] = useState<string | null>(null);
+  const [showPasswordFields, setShowPasswordFields] = useState(false);
+
   // View ID Card Modal state
   const [showCardModal, setShowCardModal] = useState(false);
 
   // Passport Photo Upload state
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
   const [photoUploading, setPhotoUploading] = useState(false);
+  const [photoStatusLabel, setPhotoStatusLabel] = useState<string>("Uploading...");
 
   // Practice & Licensing Details state
   const [practiceForm, setPracticeForm] = useState({
@@ -62,6 +72,7 @@ export const MemberDashboard: React.FC = () => {
 
   // Keyboard Escape handlers
   useEscapeKey(() => setShowEditContactModal(false), showEditContactModal);
+  useEscapeKey(() => setShowChangePasswordModal(false), showChangePasswordModal);
   useEscapeKey(() => setShowCardModal(false), showCardModal);
 
   const fetchProfileAndCard = async () => {
@@ -134,23 +145,60 @@ export const MemberDashboard: React.FC = () => {
     }
   };
 
-  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasswordModalError(null);
+    setSuccessMessage(null);
 
-    // Client-side guardrail: 2 MB limit check
-    if (file.size > 2 * 1024 * 1024) {
-      setErrorMessage("Photo exceeds the 2 MB limit. Please select a photo under 2 MB.");
-      e.target.value = "";
+    if (passwordForm.newPassword.length < 8) {
+      setPasswordModalError("New password must be at least 8 characters long.");
+      return;
+    }
+    if (passwordForm.newPassword !== passwordForm.confirmPassword) {
+      setPasswordModalError("New passwords do not match.");
       return;
     }
 
+    setPasswordLoading(true);
+    try {
+      const res = await api.changeMemberPassword(passwordForm);
+      if (res.success) {
+        setSuccessMessage("Your password has been changed successfully.");
+        setPasswordForm({ currentPassword: "", newPassword: "", confirmPassword: "" });
+        setShowChangePasswordModal(false);
+      }
+    } catch (err: any) {
+      setPasswordModalError(err.message || "Failed to update password. Please check your current password.");
+    } finally {
+      setPasswordLoading(false);
+    }
+  };
+
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const rawFile = e.target.files?.[0];
+    if (!rawFile) return;
+
     setPhotoUploading(true);
+    setPhotoStatusLabel("Preparing photo...");
     setErrorMessage(null);
     setSuccessMessage(null);
 
     try {
-      const res = await api.uploadMemberSelfPhoto(file);
+      // Automatically resize & compress large phone camera photos (3-12 MB -> ~150 KB JPEG)
+      const preparedFile = await compressImageForUpload(rawFile, {
+        maxWidth: 800,
+        maxHeight: 1000,
+        maxSizeBytes: 1.5 * 1024 * 1024,
+        outputFilename: "passport.jpg",
+      });
+
+      if (preparedFile.size > 2 * 1024 * 1024) {
+        setErrorMessage("Photo is still larger than 2 MB after compression. Please try a closer or simpler photo.");
+        return;
+      }
+
+      setPhotoStatusLabel("Uploading photo...");
+      const res = await api.uploadMemberSelfPhoto(preparedFile);
       if (res.success) {
         if (res.cardIssued) {
           setSuccessMessage("Passport photograph uploaded! Your official AMTMP ID card is now issued and ready.");
@@ -160,35 +208,47 @@ export const MemberDashboard: React.FC = () => {
         await fetchProfileAndCard();
       }
     } catch (err: any) {
-      setErrorMessage(err.message || "Failed to upload photo. Only genuine JPG and PNG files under 2 MB are accepted.");
+      setErrorMessage(
+        err.message || "Could not upload photo. Please check your internet connection and try a clear photo from your gallery."
+      );
     } finally {
       setPhotoUploading(false);
+      setPhotoStatusLabel("Uploading...");
       e.target.value = "";
     }
   };
 
   const handleDocUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (file.size > 5 * 1024 * 1024) {
-      setErrorMessage("License document exceeds the 5 MB limit. Please select a file under 5 MB.");
-      e.target.value = "";
-      return;
-    }
+    const rawFile = e.target.files?.[0];
+    if (!rawFile) return;
 
     setDocUploading(true);
     setErrorMessage(null);
     setSuccessMessage(null);
 
     try {
-      const res = await api.uploadMemberLicenseDocument(file);
+      const isPdf = rawFile.type === "application/pdf" || rawFile.name.toLowerCase().endsWith(".pdf");
+      const preparedFile = isPdf
+        ? rawFile
+        : await compressImageForUpload(rawFile, {
+            maxWidth: 1400,
+            maxHeight: 1800,
+            maxSizeBytes: 3.5 * 1024 * 1024,
+            outputFilename: "license_document.jpg",
+          });
+
+      if (preparedFile.size > 5 * 1024 * 1024) {
+        setErrorMessage("License document exceeds the 5 MB limit. Please select a smaller file.");
+        return;
+      }
+
+      const res = await api.uploadMemberLicenseDocument(preparedFile);
       if (res.success) {
         setPracticeForm((prev) => ({ ...prev, licenseDocumentRef: res.licenseDocumentRef }));
         setSuccessMessage("License / Certificate document uploaded successfully.");
       }
     } catch (err: any) {
-      setErrorMessage(err.message || "Failed to upload document. Only JPG, PNG, and PDF files under 5 MB are accepted.");
+      setErrorMessage(err.message || "Failed to upload document. Only JPG, PNG, WebP, and PDF files under 5 MB are accepted.");
     } finally {
       setDocUploading(false);
       e.target.value = "";
@@ -279,16 +339,48 @@ export const MemberDashboard: React.FC = () => {
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "1.5rem" }}>
           <div style={{ display: "flex", gap: "1.5rem", alignItems: "center", flexWrap: "wrap" }}>
-            {/* Passport Photo Area - Highly Visible & Intuitive */}
-            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "0.5rem" }}>
-              <label
-                htmlFor="passport-photo-input"
+            {/* Passport Photo Area - Highly Visible & Mobile-Safe Picker */}
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "0.5rem", position: "relative" }}>
+              {isApproved && (
+                <input
+                  ref={photoInputRef}
+                  id="passport-photo-input"
+                  type="file"
+                  accept="image/*"
+                  disabled={photoUploading}
+                  style={{
+                    position: "absolute",
+                    width: "1px",
+                    height: "1px",
+                    padding: 0,
+                    margin: "-1px",
+                    overflow: "hidden",
+                    clip: "rect(0, 0, 0, 0)",
+                    whiteSpace: "nowrap",
+                    border: 0,
+                    opacity: 0,
+                  }}
+                  onChange={handlePhotoUpload}
+                />
+              )}
+
+              <button
+                type="button"
+                disabled={!isApproved || photoUploading}
+                onClick={() => {
+                  if (isApproved && !photoUploading) {
+                    photoInputRef.current?.click();
+                  }
+                }}
                 style={{
                   position: "relative",
                   cursor: isApproved && !photoUploading ? "pointer" : "default",
                   display: "block",
+                  background: "none",
+                  border: "none",
+                  padding: 0,
                 }}
-                title={isApproved ? "Click to upload your passport photograph" : undefined}
+                title={isApproved ? "Tap to upload your passport photograph" : undefined}
               >
                 <div
                   style={{
@@ -320,48 +412,40 @@ export const MemberDashboard: React.FC = () => {
                     </div>
                   )}
                 </div>
-              </label>
+              </button>
 
               {/* Photo Action Button */}
               {isApproved && (
-                <>
-                  <input
-                    id="passport-photo-input"
-                    type="file"
-                    accept="image/jpeg,image/png"
-                    disabled={photoUploading}
-                    style={{ display: "none" }}
-                    onChange={handlePhotoUpload}
-                  />
-                  <label
-                    htmlFor="passport-photo-input"
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      gap: "0.35rem",
-                      backgroundColor: (profile?.passportPhotoRef || account?.passportPhotoRef) ? "#f1f5f9" : "#0e623a",
-                      color: (profile?.passportPhotoRef || account?.passportPhotoRef) ? "#0e623a" : "#ffffff",
-                      border: (profile?.passportPhotoRef || account?.passportPhotoRef) ? "1.5px solid #0e623a" : "none",
-                      padding: "0.45rem 0.75rem",
-                      borderRadius: "6px",
-                      fontSize: "0.78rem",
-                      fontWeight: 700,
-                      cursor: photoUploading ? "not-allowed" : "pointer",
-                      whiteSpace: "nowrap",
-                      boxShadow: "0 1px 3px rgba(0,0,0,0.08)",
-                      textAlign: "center",
-                    }}
-                  >
-                    {photoUploading ? (
-                      "Uploading..."
-                    ) : (profile?.passportPhotoRef || account?.passportPhotoRef) ? (
-                      "🔄 Change Photo"
-                    ) : (
-                      "📷 Upload Passport Photo"
-                    )}
-                  </label>
-                </>
+                <button
+                  type="button"
+                  disabled={photoUploading}
+                  onClick={() => photoInputRef.current?.click()}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: "0.35rem",
+                    backgroundColor: (profile?.passportPhotoRef || account?.passportPhotoRef) ? "#f1f5f9" : "#0e623a",
+                    color: (profile?.passportPhotoRef || account?.passportPhotoRef) ? "#0e623a" : "#ffffff",
+                    border: (profile?.passportPhotoRef || account?.passportPhotoRef) ? "1.5px solid #0e623a" : "none",
+                    padding: "0.5rem 0.85rem",
+                    borderRadius: "6px",
+                    fontSize: "0.8rem",
+                    fontWeight: 700,
+                    cursor: photoUploading ? "not-allowed" : "pointer",
+                    whiteSpace: "nowrap",
+                    boxShadow: "0 1px 3px rgba(0,0,0,0.08)",
+                    textAlign: "center",
+                  }}
+                >
+                  {photoUploading ? (
+                    photoStatusLabel
+                  ) : (profile?.passportPhotoRef || account?.passportPhotoRef) ? (
+                    "🔄 Change Photo"
+                  ) : (
+                    "📷 Upload Passport Photo"
+                  )}
+                </button>
               )}
             </div>
 
@@ -1339,9 +1423,15 @@ export const MemberDashboard: React.FC = () => {
                             {docUploading ? "Uploading File..." : "📁 Select Certificate File (JPG, PNG, PDF)"}
                             <input
                               type="file"
-                              accept="image/jpeg,image/png,application/pdf"
+                              accept="image/*,application/pdf"
                               disabled={docUploading}
-                              style={{ display: "none" }}
+                              style={{
+                                position: "absolute",
+                                width: "1px",
+                                height: "1px",
+                                opacity: 0,
+                                overflow: "hidden",
+                              }}
                               onChange={handleDocUpload}
                             />
                           </label>
@@ -1424,21 +1514,43 @@ export const MemberDashboard: React.FC = () => {
           <h3 style={{ fontSize: "1.15rem", color: "#0f172a", margin: 0, fontWeight: 700 }}>
             Practitioner Account Information
           </h3>
-          <button
-            onClick={() => setShowEditContactModal(true)}
-            style={{
-              backgroundColor: "#f1f5f9",
-              color: "#0e623a",
-              border: "1px solid #cbd5e1",
-              padding: "0.4rem 0.9rem",
-              borderRadius: "4px",
-              fontWeight: 700,
-              fontSize: "0.85rem",
-              cursor: "pointer",
-            }}
-          >
-            Edit Contact Details
-          </button>
+          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              onClick={() => {
+                setPasswordModalError(null);
+                setShowChangePasswordModal(true);
+              }}
+              style={{
+                backgroundColor: "#ffffff",
+                color: "#334155",
+                border: "1px solid #cbd5e1",
+                padding: "0.4rem 0.9rem",
+                borderRadius: "4px",
+                fontWeight: 700,
+                fontSize: "0.85rem",
+                cursor: "pointer",
+              }}
+            >
+              Change Password
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowEditContactModal(true)}
+              style={{
+                backgroundColor: "#f1f5f9",
+                color: "#0e623a",
+                border: "1px solid #cbd5e1",
+                padding: "0.4rem 0.9rem",
+                borderRadius: "4px",
+                fontWeight: 700,
+                fontSize: "0.85rem",
+                cursor: "pointer",
+              }}
+            >
+              Edit Contact Details
+            </button>
+          </div>
         </div>
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "1.25rem" }}>
@@ -1846,6 +1958,122 @@ export const MemberDashboard: React.FC = () => {
                   style={{ backgroundColor: "#0e623a", color: "#ffffff", border: "none", padding: "0.5rem 1.25rem", borderRadius: "4px", fontWeight: 700, cursor: editLoading ? "not-allowed" : "pointer" }}
                 >
                   {editLoading ? "Saving..." : "Save Changes"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Self-Service Change Password Modal */}
+      {showChangePasswordModal && (
+        <div
+          style={{
+            position: "fixed",
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: "rgba(0,0,0,0.5)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 1000,
+            padding: "1rem",
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowChangePasswordModal(false);
+          }}
+        >
+          <div style={{ backgroundColor: "#ffffff", padding: "2rem", borderRadius: "8px", maxWidth: "440px", width: "100%" }}>
+            <h3 style={{ fontSize: "1.2rem", color: "#0f172a", marginTop: 0, marginBottom: "0.4rem" }}>
+              Change Account Password
+            </h3>
+            <p style={{ color: "#64748b", fontSize: "0.85rem", marginTop: 0, marginBottom: "1rem" }}>
+              Choose a new password with at least 8 characters.
+            </p>
+
+            {passwordModalError && (
+              <div
+                style={{
+                  backgroundColor: "#fef2f2",
+                  border: "1px solid #fecaca",
+                  color: "#991b1b",
+                  padding: "0.65rem 0.85rem",
+                  borderRadius: "6px",
+                  fontSize: "0.85rem",
+                  marginBottom: "1rem",
+                }}
+              >
+                {passwordModalError}
+              </div>
+            )}
+
+            <form onSubmit={handleChangePassword}>
+              <div style={{ marginBottom: "0.9rem" }}>
+                <label style={{ display: "block", fontSize: "0.85rem", fontWeight: 700, color: "#475569", marginBottom: "0.3rem" }}>
+                  Current Password
+                </label>
+                <input
+                  type={showPasswordFields ? "text" : "password"}
+                  required
+                  value={passwordForm.currentPassword}
+                  onChange={(e) => setPasswordForm({ ...passwordForm, currentPassword: e.target.value })}
+                  style={{ width: "100%", padding: "0.6rem", borderRadius: "4px", border: "1px solid #cbd5e1", boxSizing: "border-box" }}
+                />
+              </div>
+
+              <div style={{ marginBottom: "0.9rem" }}>
+                <label style={{ display: "block", fontSize: "0.85rem", fontWeight: 700, color: "#475569", marginBottom: "0.3rem" }}>
+                  New Password
+                </label>
+                <input
+                  type={showPasswordFields ? "text" : "password"}
+                  required
+                  minLength={8}
+                  value={passwordForm.newPassword}
+                  onChange={(e) => setPasswordForm({ ...passwordForm, newPassword: e.target.value })}
+                  style={{ width: "100%", padding: "0.6rem", borderRadius: "4px", border: "1px solid #cbd5e1", boxSizing: "border-box" }}
+                />
+              </div>
+
+              <div style={{ marginBottom: "0.9rem" }}>
+                <label style={{ display: "block", fontSize: "0.85rem", fontWeight: 700, color: "#475569", marginBottom: "0.3rem" }}>
+                  Confirm New Password
+                </label>
+                <input
+                  type={showPasswordFields ? "text" : "password"}
+                  required
+                  minLength={8}
+                  value={passwordForm.confirmPassword}
+                  onChange={(e) => setPasswordForm({ ...passwordForm, confirmPassword: e.target.value })}
+                  style={{ width: "100%", padding: "0.6rem", borderRadius: "4px", border: "1px solid #cbd5e1", boxSizing: "border-box" }}
+                />
+              </div>
+
+              <label style={{ display: "inline-flex", alignItems: "center", gap: "0.45rem", fontSize: "0.82rem", color: "#475569", marginBottom: "1.25rem", cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={showPasswordFields}
+                  onChange={(e) => setShowPasswordFields(e.target.checked)}
+                />
+                Show passwords
+              </label>
+
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.75rem" }}>
+                <button
+                  type="button"
+                  onClick={() => setShowChangePasswordModal(false)}
+                  style={{ backgroundColor: "#f1f5f9", color: "#475569", border: "none", padding: "0.55rem 1rem", borderRadius: "4px", cursor: "pointer" }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={passwordLoading}
+                  style={{ backgroundColor: "#0e623a", color: "#ffffff", border: "none", padding: "0.55rem 1.25rem", borderRadius: "4px", fontWeight: 700, cursor: passwordLoading ? "not-allowed" : "pointer" }}
+                >
+                  {passwordLoading ? "Updating..." : "Update Password"}
                 </button>
               </div>
             </form>

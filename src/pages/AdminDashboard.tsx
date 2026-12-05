@@ -6,6 +6,7 @@ import { ErrorAlert } from "../components/ErrorAlert";
 import { ConfirmationModal } from "../components/ConfirmationModal";
 import { useEscapeKey } from "../hooks/useEscapeKey";
 import { Logo } from "../components/Logo";
+import { compressImageForUpload } from "../utils/imageCompress";
 
 type AdminTab = "overview" | "applications" | "members" | "cards" | "dues" | "import_export";
 
@@ -37,6 +38,15 @@ export const AdminDashboard: React.FC = () => {
   const [previewMember, setPreviewMember] = useState<any | null>(null);
   const [previewCard, setPreviewCard] = useState<any | null>(null);
   const [previewLoading, setPreviewLoading] = useState<boolean>(false);
+
+  // Admin-assisted Password Reset Modal state
+  const [resetTargetMember, setResetTargetMember] = useState<any | null>(null);
+  const [adminResetMode, setAdminResetMode] = useState<"link" | "temp_password">("link");
+  const [adminResetSendEmail, setAdminResetSendEmail] = useState(false);
+  const [adminCustomTempPassword, setAdminCustomTempPassword] = useState("");
+  const [adminResetLoading, setAdminResetLoading] = useState(false);
+  const [adminResetResult, setAdminResetResult] = useState<any | null>(null);
+  const [copiedNotice, setCopiedNotice] = useState<string | null>(null);
 
   // ID Cards tab state
   const [cards, setCards] = useState<any[]>([]);
@@ -88,6 +98,9 @@ export const AdminDashboard: React.FC = () => {
     () => {
       if (confirmAction) {
         setConfirmAction(null);
+      } else if (resetTargetMember) {
+        setResetTargetMember(null);
+        setAdminResetResult(null);
       } else if (previewMember) {
         setPreviewMember(null);
         setPreviewCard(null);
@@ -107,6 +120,7 @@ export const AdminDashboard: React.FC = () => {
     },
     Boolean(
       confirmAction ||
+      resetTargetMember ||
       previewMember ||
       showIssueCardModal ||
       showRecordDuesModal ||
@@ -333,16 +347,71 @@ export const AdminDashboard: React.FC = () => {
   };
 
   const handlePhotoUpload = async (memberId: number, e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const rawFile = e.target.files?.[0];
+    if (!rawFile) return;
     try {
-      const res = await api.uploadMemberPhoto(memberId, file);
+      const preparedFile = await compressImageForUpload(rawFile, {
+        maxWidth: 800,
+        maxHeight: 1000,
+        maxSizeBytes: 1.5 * 1024 * 1024,
+        outputFilename: "passport.jpg",
+      });
+      const res = await api.uploadMemberPhoto(memberId, preparedFile);
       if (res.success) {
         setSuccessMessage("Passport photograph uploaded successfully.");
         loadMembers();
       }
     } catch (err: any) {
       setError(err.message || "Failed to upload photograph.");
+    } finally {
+      e.target.value = "";
+    }
+  };
+
+  const openAdminResetModal = (member: any) => {
+    setResetTargetMember(member);
+    setAdminResetMode("link");
+    setAdminResetSendEmail(false);
+    setAdminCustomTempPassword("");
+    setAdminResetResult(null);
+    setCopiedNotice(null);
+  };
+
+  const handleAdminResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetTargetMember) return;
+    setError(null);
+    setCopiedNotice(null);
+
+    if (adminResetMode === "temp_password" && adminCustomTempPassword.trim() && adminCustomTempPassword.trim().length < 8) {
+      setError("Custom temporary password must be at least 8 characters long.");
+      return;
+    }
+
+    setAdminResetLoading(true);
+    try {
+      const res = await api.adminResetMemberPassword(resetTargetMember.id, {
+        mode: adminResetMode,
+        customPassword: adminResetMode === "temp_password" ? adminCustomTempPassword.trim() || undefined : undefined,
+        sendEmail: adminResetMode === "link" ? adminResetSendEmail : false,
+      });
+      if (res.success) {
+        setAdminResetResult(res);
+      }
+    } catch (err: any) {
+      setError(err.message || "Failed to reset member password.");
+    } finally {
+      setAdminResetLoading(false);
+    }
+  };
+
+  const copyAdminText = async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedNotice(`${label} copied to clipboard.`);
+      setTimeout(() => setCopiedNotice(null), 3000);
+    } catch {
+      setCopiedNotice("Could not copy automatically. Please select and copy the text manually.");
     }
   };
 
@@ -957,7 +1026,7 @@ export const AdminDashboard: React.FC = () => {
                             📷
                             <input
                               type="file"
-                              accept="image/jpeg,image/png"
+                              accept="image/*"
                               style={{ display: "none" }}
                               onChange={(e) => handlePhotoUpload(m.id, e)}
                             />
@@ -1548,7 +1617,28 @@ export const AdminDashboard: React.FC = () => {
                     )}
                   </div>
 
-                  <div style={{ display: "flex", gap: "0.6rem" }}>
+                  <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = previewMember;
+                        setPreviewMember(null);
+                        setPreviewCard(null);
+                        openAdminResetModal(target);
+                      }}
+                      style={{
+                        backgroundColor: "#fffbeb",
+                        color: "#92400e",
+                        border: "1px solid #fcd34d",
+                        padding: "0.55rem 1rem",
+                        borderRadius: "6px",
+                        fontWeight: 700,
+                        fontSize: "0.85rem",
+                        cursor: "pointer",
+                      }}
+                    >
+                      🔑 Reset Password
+                    </button>
                     <button
                       type="button"
                       onClick={() => {
@@ -1591,6 +1681,374 @@ export const AdminDashboard: React.FC = () => {
                       Close Preview
                     </button>
                   </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Admin-Assisted Member Password Reset Modal */}
+          {resetTargetMember && (
+            <div
+              style={{
+                position: "fixed",
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: 0,
+                backgroundColor: "rgba(0,0,0,0.6)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                zIndex: 1150,
+                padding: "1rem",
+              }}
+              onClick={(e) => {
+                if (e.target === e.currentTarget) {
+                  setResetTargetMember(null);
+                  setAdminResetResult(null);
+                }
+              }}
+            >
+              <div
+                style={{
+                  backgroundColor: "#ffffff",
+                  borderRadius: "10px",
+                  maxWidth: "520px",
+                  width: "100%",
+                  maxHeight: "92vh",
+                  overflowY: "auto",
+                  boxShadow: "0 20px 40px rgba(0,0,0,0.25)",
+                }}
+              >
+                <div
+                  style={{
+                    backgroundColor: "#0e623a",
+                    color: "#ffffff",
+                    padding: "1rem 1.4rem",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    borderBottom: "3px solid #d4af37",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: "0.72rem", color: "#fef08a", fontWeight: 700, textTransform: "uppercase" }}>
+                      Admin Password Recovery
+                    </div>
+                    <h3 style={{ fontSize: "1.1rem", fontWeight: 800, margin: "2px 0 0 0" }}>
+                      Reset Password — {resetTargetMember.fullName}
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResetTargetMember(null);
+                      setAdminResetResult(null);
+                    }}
+                    style={{ background: "none", border: "none", color: "#ffffff", fontSize: "1.3rem", cursor: "pointer" }}
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <div style={{ padding: "1.4rem" }}>
+                  <div
+                    style={{
+                      backgroundColor: "#f8fafc",
+                      border: "1px solid #e2e8f0",
+                      borderRadius: "6px",
+                      padding: "0.75rem 1rem",
+                      marginBottom: "1rem",
+                      fontSize: "0.85rem",
+                      color: "#334155",
+                    }}
+                  >
+                    <div><strong>Member:</strong> {resetTargetMember.fullName} ({resetTargetMember.registrationNumber})</div>
+                    <div><strong>Email:</strong> {resetTargetMember.email}</div>
+                    {resetTargetMember.phone && <div><strong>Phone:</strong> {resetTargetMember.phone}</div>}
+                  </div>
+
+                  {!adminResetResult ? (
+                    <form onSubmit={handleAdminResetPassword}>
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.6rem", marginBottom: "1rem" }}>
+                        <button
+                          type="button"
+                          onClick={() => setAdminResetMode("link")}
+                          style={{
+                            padding: "0.65rem 0.75rem",
+                            borderRadius: "6px",
+                            border: adminResetMode === "link" ? "2px solid #0e623a" : "1px solid #cbd5e1",
+                            backgroundColor: adminResetMode === "link" ? "#f0fdf4" : "#ffffff",
+                            color: adminResetMode === "link" ? "#0e623a" : "#334155",
+                            fontWeight: 700,
+                            fontSize: "0.84rem",
+                            cursor: "pointer",
+                          }}
+                        >
+                          One-Time Reset Link & Code
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAdminResetMode("temp_password")}
+                          style={{
+                            padding: "0.65rem 0.75rem",
+                            borderRadius: "6px",
+                            border: adminResetMode === "temp_password" ? "2px solid #0e623a" : "1px solid #cbd5e1",
+                            backgroundColor: adminResetMode === "temp_password" ? "#f0fdf4" : "#ffffff",
+                            color: adminResetMode === "temp_password" ? "#0e623a" : "#334155",
+                            fontWeight: 700,
+                            fontSize: "0.84rem",
+                            cursor: "pointer",
+                          }}
+                        >
+                          Set Temporary Password
+                        </button>
+                      </div>
+
+                      {adminResetMode === "link" ? (
+                        <div style={{ marginBottom: "1.15rem" }}>
+                          <p style={{ fontSize: "0.86rem", color: "#475569", marginTop: 0, lineHeight: 1.5 }}>
+                            Generates a secure <strong>24-hour one-time reset link</strong> and <strong>6-digit code</strong> that you can copy and send directly to the member via WhatsApp or SMS.
+                          </p>
+                          <label style={{ display: "inline-flex", alignItems: "center", gap: "0.45rem", fontSize: "0.85rem", color: "#334155", cursor: "pointer" }}>
+                            <input
+                              type="checkbox"
+                              checked={adminResetSendEmail}
+                              onChange={(e) => setAdminResetSendEmail(e.target.checked)}
+                            />
+                            Also send the reset link to their registered email (if email is configured)
+                          </label>
+                        </div>
+                      ) : (
+                        <div style={{ marginBottom: "1.15rem" }}>
+                          <p style={{ fontSize: "0.86rem", color: "#475569", marginTop: 0, lineHeight: 1.5 }}>
+                            Immediately replaces the member&apos;s password with a temporary password so they can log in right away.
+                          </p>
+                          <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 700, color: "#334155", marginBottom: "0.3rem" }}>
+                            Custom Temporary Password (Optional — leave blank to auto-generate)
+                          </label>
+                          <input
+                            type="text"
+                            value={adminCustomTempPassword}
+                            onChange={(e) => setAdminCustomTempPassword(e.target.value)}
+                            placeholder="e.g. AMTMP-482916 (min 8 chars)"
+                            style={{
+                              width: "100%",
+                              padding: "0.6rem",
+                              borderRadius: "6px",
+                              border: "1px solid #cbd5e1",
+                              fontSize: "0.9rem",
+                              boxSizing: "border-box",
+                            }}
+                          />
+                        </div>
+                      )}
+
+                      <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.6rem" }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setResetTargetMember(null);
+                            setAdminResetResult(null);
+                          }}
+                          style={{
+                            backgroundColor: "#f1f5f9",
+                            color: "#475569",
+                            border: "none",
+                            padding: "0.6rem 1rem",
+                            borderRadius: "6px",
+                            fontWeight: 600,
+                            cursor: "pointer",
+                          }}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={adminResetLoading}
+                          style={{
+                            backgroundColor: "#0e623a",
+                            color: "#ffffff",
+                            border: "none",
+                            padding: "0.6rem 1.25rem",
+                            borderRadius: "6px",
+                            fontWeight: 700,
+                            cursor: adminResetLoading ? "not-allowed" : "pointer",
+                          }}
+                        >
+                          {adminResetLoading
+                            ? "Processing..."
+                            : adminResetMode === "link"
+                            ? "Generate Reset Link & Code"
+                            : "Set Temporary Password"}
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <div>
+                      <div
+                        style={{
+                          backgroundColor: "#f0fdf4",
+                          border: "1px solid #bbf7d0",
+                          borderRadius: "8px",
+                          padding: "1rem",
+                          marginBottom: "1rem",
+                        }}
+                      >
+                        <div style={{ fontSize: "0.85rem", fontWeight: 800, color: "#166534", marginBottom: "0.5rem" }}>
+                          ✓ {adminResetResult.message}
+                        </div>
+
+                        {adminResetResult.mode === "link" ? (
+                          <>
+                            <div style={{ marginBottom: "0.6rem" }}>
+                              <div style={{ fontSize: "0.74rem", fontWeight: 700, color: "#475569", textTransform: "uppercase" }}>
+                                6-Digit Reset Code
+                              </div>
+                              <div style={{ fontSize: "1.4rem", fontWeight: 900, color: "#0e623a", letterSpacing: "4px" }}>
+                                {adminResetResult.resetCode}
+                              </div>
+                            </div>
+                            <div>
+                              <div style={{ fontSize: "0.74rem", fontWeight: 700, color: "#475569", textTransform: "uppercase" }}>
+                                One-Time Reset Link (Valid 24 Hours)
+                              </div>
+                              <div
+                                style={{
+                                  backgroundColor: "#ffffff",
+                                  border: "1px solid #cbd5e1",
+                                  borderRadius: "4px",
+                                  padding: "0.5rem",
+                                  fontSize: "0.78rem",
+                                  wordBreak: "break-all",
+                                  marginTop: "0.25rem",
+                                  color: "#0f172a",
+                                }}
+                              >
+                                {adminResetResult.resetUrl}
+                              </div>
+                            </div>
+                            {adminResetResult.emailSent && (
+                              <div style={{ fontSize: "0.8rem", color: "#15803d", fontWeight: 700, marginTop: "0.5rem" }}>
+                                ✓ Reset email was also delivered to {adminResetResult.email}.
+                              </div>
+                            )}
+                          </>
+                        ) : (
+                          <div>
+                            <div style={{ fontSize: "0.74rem", fontWeight: 700, color: "#475569", textTransform: "uppercase" }}>
+                              New Temporary Password
+                            </div>
+                            <div
+                              style={{
+                                fontSize: "1.35rem",
+                                fontWeight: 900,
+                                color: "#0e623a",
+                                letterSpacing: "1px",
+                                marginTop: "0.2rem",
+                              }}
+                            >
+                              {adminResetResult.temporaryPassword}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      {copiedNotice && (
+                        <div style={{ fontSize: "0.82rem", color: "#166534", fontWeight: 700, marginBottom: "0.75rem" }}>
+                          {copiedNotice}
+                        </div>
+                      )}
+
+                      <div style={{ display: "flex", gap: "0.55rem", flexWrap: "wrap", justifyContent: "space-between" }}>
+                        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                          {adminResetResult.mode === "link" ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  copyAdminText(
+                                    `Hello ${adminResetResult.memberName}, here is your AMTMP Member Portal password reset link:\n${adminResetResult.resetUrl}\n\nOr enter this 6-digit reset code on the Member Login page: ${adminResetResult.resetCode}\n(Valid for 24 hours)`,
+                                    "WhatsApp message"
+                                  )
+                                }
+                                style={{
+                                  backgroundColor: "#0e623a",
+                                  color: "#ffffff",
+                                  border: "none",
+                                  padding: "0.55rem 0.9rem",
+                                  borderRadius: "6px",
+                                  fontWeight: 700,
+                                  fontSize: "0.82rem",
+                                  cursor: "pointer",
+                                }}
+                              >
+                                Copy WhatsApp Message
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => copyAdminText(adminResetResult.resetUrl, "Reset link")}
+                                style={{
+                                  backgroundColor: "#f1f5f9",
+                                  color: "#0e623a",
+                                  border: "1px solid #cbd5e1",
+                                  padding: "0.55rem 0.85rem",
+                                  borderRadius: "6px",
+                                  fontWeight: 700,
+                                  fontSize: "0.82rem",
+                                  cursor: "pointer",
+                                }}
+                              >
+                                Copy Link
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                copyAdminText(
+                                  `Hello ${adminResetResult.memberName}, your AMTMP Member Portal password has been reset.\nEmail: ${adminResetResult.email}\nTemporary Password: ${adminResetResult.temporaryPassword}\n\nPlease log in at https://amtmpng.com/member/login and change your password in your dashboard.`,
+                                  "WhatsApp message"
+                                )
+                              }
+                              style={{
+                                backgroundColor: "#0e623a",
+                                color: "#ffffff",
+                                border: "none",
+                                padding: "0.55rem 0.95rem",
+                                borderRadius: "6px",
+                                fontWeight: 700,
+                                fontSize: "0.82rem",
+                                cursor: "pointer",
+                              }}
+                            >
+                              Copy WhatsApp Message
+                            </button>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setResetTargetMember(null);
+                            setAdminResetResult(null);
+                          }}
+                          style={{
+                            backgroundColor: "#f1f5f9",
+                            color: "#334155",
+                            border: "1px solid #cbd5e1",
+                            padding: "0.55rem 1rem",
+                            borderRadius: "6px",
+                            fontWeight: 700,
+                            fontSize: "0.82rem",
+                            cursor: "pointer",
+                          }}
+                        >
+                          Done
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
