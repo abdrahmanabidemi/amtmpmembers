@@ -10,6 +10,22 @@ import { compressImageForUpload } from "../utils/imageCompress";
 
 type AdminTab = "overview" | "applications" | "members" | "cards" | "dues" | "import_export";
 
+const NIGERIAN_STATES = [
+  "Abia", "Adamawa", "Akwa Ibom", "Anambra", "Bauchi", "Bayelsa", "Benue", "Borno",
+  "Cross River", "Delta", "Ebonyi", "Edo", "Ekiti", "Enugu", "FCT - Abuja", "Gombe",
+  "Imo", "Jigawa", "Kaduna", "Kano", "Katsina", "Kebbi", "Kogi", "Kwara",
+  "Lagos", "Nasarawa", "Niger", "Ogun", "Ondo", "Osun", "Oyo", "Plateau",
+  "Rivers", "Sokoto", "Taraba", "Yobe", "Zamfara",
+];
+
+const EXPERIENCE_OPTIONS = [
+  "1 – 3 Years",
+  "4 – 7 Years",
+  "8 – 15 Years",
+  "16 – 25 Years",
+  "Over 25 Years",
+];
+
 export const AdminDashboard: React.FC = () => {
   const { admin } = useAuth();
   const [activeTab, setActiveTab] = useState<AdminTab>("overview");
@@ -34,7 +50,26 @@ export const AdminDashboard: React.FC = () => {
   const [showNewMemberModal, setShowNewMemberModal] = useState(false);
   const [newMemberForm, setNewMemberForm] = useState({ fullName: "", email: "", phone: "", password: "" });
   const [editingMember, setEditingMember] = useState<any | null>(null);
-  const [editMemberForm, setEditMemberForm] = useState({ fullName: "", email: "", phone: "" });
+  const [editMemberForm, setEditMemberForm] = useState({
+    fullName: "",
+    email: "",
+    phone: "",
+    memberStatus: "active",
+    isCurrentlyPracticing: true,
+    yearsOfExperience: "",
+    practiceType: "clinic",
+    practiceState: "",
+    practiceAddress: "",
+    hasLicense: false,
+    licenseNumber: "",
+    licenseIssuer: "",
+    licenseState: "",
+    licenseDocumentRef: "",
+    passportPhotoRef: "",
+  });
+  const [editOtherPracticeText, setEditOtherPracticeText] = useState("");
+  const [editSaving, setEditSaving] = useState(false);
+  const [editMediaUploading, setEditMediaUploading] = useState<"photo" | "doc" | null>(null);
   const [previewMember, setPreviewMember] = useState<any | null>(null);
   const [previewCard, setPreviewCard] = useState<any | null>(null);
   const [previewLoading, setPreviewLoading] = useState<boolean>(false);
@@ -287,18 +322,127 @@ export const AdminDashboard: React.FC = () => {
     }
   };
 
+  const openEditMemberModal = (m: any) => {
+    const rawType = m.practiceType || "clinic";
+    const isStandard = ["clinic", "shop", "home"].includes(rawType);
+    setEditingMember(m);
+    setEditMemberForm({
+      fullName: m.fullName || "",
+      email: m.email || "",
+      phone: m.phone || "",
+      memberStatus: m.memberStatus || "active",
+      isCurrentlyPracticing: m.isCurrentlyPracticing ?? true,
+      yearsOfExperience: m.yearsOfExperience || "",
+      practiceType: isStandard ? rawType : "other",
+      practiceState: m.practiceState || "",
+      practiceAddress: m.practiceAddress || "",
+      hasLicense: m.hasLicense ?? false,
+      licenseNumber: m.licenseNumber || "",
+      licenseIssuer: m.licenseIssuer || "",
+      licenseState: m.licenseState || "",
+      licenseDocumentRef: m.licenseDocumentRef || "",
+      passportPhotoRef: m.passportPhotoRef || "",
+    });
+    setEditOtherPracticeText(!isStandard && rawType !== "other" ? rawType : "");
+  };
+
   const handleUpdateMember = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingMember) return;
+    setEditSaving(true);
+    setError(null);
     try {
-      const res = await api.updateMember(editingMember.id, editMemberForm);
+      const finalPracticeType =
+        editMemberForm.practiceType === "other"
+          ? editOtherPracticeText.trim() || "Other Practice"
+          : editMemberForm.practiceType;
+
+      const res = await api.updateMember(editingMember.id, {
+        fullName: editMemberForm.fullName,
+        email: editMemberForm.email,
+        phone: editMemberForm.phone,
+        memberStatus: editMemberForm.memberStatus,
+        isCurrentlyPracticing: editMemberForm.isCurrentlyPracticing,
+        yearsOfExperience: editMemberForm.yearsOfExperience,
+        practiceType: finalPracticeType,
+        practiceState: editMemberForm.practiceState,
+        practiceAddress: editMemberForm.practiceAddress,
+        hasLicense: editMemberForm.hasLicense,
+        licenseNumber: editMemberForm.hasLicense ? editMemberForm.licenseNumber : "",
+        licenseIssuer: editMemberForm.hasLicense ? editMemberForm.licenseIssuer : "",
+        licenseState: editMemberForm.hasLicense ? editMemberForm.licenseState : "",
+        licenseDocumentRef: editMemberForm.licenseDocumentRef || undefined,
+      });
       if (res.success) {
-        setSuccessMessage(`Member profile updated successfully for ${res.member.fullName}.`);
+        setSuccessMessage(
+          `Profile changes saved successfully for ${res.member?.fullName || editMemberForm.fullName}.`
+        );
         setEditingMember(null);
         loadMembers();
       }
     } catch (err: any) {
-      setError(err.message || "Failed to update member.");
+      setError(err.message || "Failed to save profile changes.");
+    } finally {
+      setEditSaving(false);
+    }
+  };
+
+  const handleAdminModalPhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const rawFile = e.target.files?.[0];
+    if (!rawFile || !editingMember) return;
+    setEditMediaUploading("photo");
+    setError(null);
+    try {
+      const preparedFile = await compressImageForUpload(rawFile, {
+        maxWidth: 800,
+        maxHeight: 1000,
+        maxSizeBytes: 1.5 * 1024 * 1024,
+        outputFilename: "passport.jpg",
+      });
+      const res = await api.uploadMemberPhoto(editingMember.id, preparedFile);
+      if (res.success) {
+        setEditMemberForm((prev) => ({ ...prev, passportPhotoRef: res.passportPhotoRef }));
+        setSuccessMessage("Member passport photograph uploaded successfully.");
+        loadMembers();
+      }
+    } catch (err: any) {
+      setError(err.message || "Failed to upload member photo.");
+    } finally {
+      setEditMediaUploading(null);
+      e.target.value = "";
+    }
+  };
+
+  const handleAdminModalDocUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const rawFile = e.target.files?.[0];
+    if (!rawFile || !editingMember) return;
+    setEditMediaUploading("doc");
+    setError(null);
+    try {
+      const isPdf = rawFile.type === "application/pdf" || rawFile.name.toLowerCase().endsWith(".pdf");
+      const preparedFile = isPdf
+        ? rawFile
+        : await compressImageForUpload(rawFile, {
+            maxWidth: 1400,
+            maxHeight: 1800,
+            maxSizeBytes: 3.5 * 1024 * 1024,
+            outputFilename: "license_document.jpg",
+          });
+      const res = await api.uploadAdminMemberLicenseDocument(editingMember.id, preparedFile);
+      if (res.success) {
+        setEditMemberForm((prev) => ({
+          ...prev,
+          hasLicense: true,
+          licenseDocumentRef: res.licenseDocumentRef,
+        }));
+        setSuccessMessage("Member license / certificate document uploaded successfully.");
+        loadMembers();
+      }
+    } catch (err: any) {
+      setError(err.message || "Failed to upload member document.");
+    } finally {
+      setEditMediaUploading(null);
+      e.target.value = "";
     }
   };
 
@@ -1067,10 +1211,7 @@ export const AdminDashboard: React.FC = () => {
                             Issue Card
                           </button>
                           <button
-                            onClick={() => {
-                              setEditingMember(m);
-                              setEditMemberForm({ fullName: m.fullName, email: m.email, phone: m.phone });
-                            }}
+                            onClick={() => openEditMemberModal(m)}
                             style={{
                               backgroundColor: "#f1f5f9",
                               color: "#334155",
@@ -1645,8 +1786,7 @@ export const AdminDashboard: React.FC = () => {
                         const target = previewMember;
                         setPreviewMember(null);
                         setPreviewCard(null);
-                        setEditingMember(target);
-                        setEditMemberForm({ fullName: target.fullName, email: target.email, phone: target.phone });
+                        openEditMemberModal(target);
                       }}
                       style={{
                         backgroundColor: "#ffffff",
@@ -1659,7 +1799,7 @@ export const AdminDashboard: React.FC = () => {
                         cursor: "pointer",
                       }}
                     >
-                      ✏️ Edit Contact Info
+                      ✏️ Edit Full Profile
                     </button>
                     <button
                       type="button"
@@ -2054,7 +2194,7 @@ export const AdminDashboard: React.FC = () => {
             </div>
           )}
 
-          {/* Edit Member Modal */}
+          {/* Full Admin Edit Member Profile Modal */}
           {editingMember && (
             <div
               style={{
@@ -2063,132 +2203,468 @@ export const AdminDashboard: React.FC = () => {
                 left: 0,
                 right: 0,
                 bottom: 0,
-                backgroundColor: "rgba(0,0,0,0.5)",
+                backgroundColor: "rgba(0,0,0,0.58)",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                zIndex: 1000,
+                zIndex: 1120,
                 padding: "1rem",
               }}
               onClick={(e) => {
                 if (e.target === e.currentTarget) setEditingMember(null);
               }}
             >
-              <div style={{ backgroundColor: "#ffffff", padding: "2rem", borderRadius: "8px", maxWidth: "480px", width: "100%" }}>
-                <h3 style={{ fontSize: "1.2rem", color: "#0f172a", marginTop: 0 }}>
-                  Edit Member: {editingMember.registrationNumber}
-                </h3>
-                <form onSubmit={handleUpdateMember}>
-                  <div style={{ marginBottom: "0.85rem" }}>
-                    <label style={{ display: "block", fontSize: "0.85rem", fontWeight: 700, color: "#475569", marginBottom: "0.25rem" }}>
-                      Full Legal Name
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={editMemberForm.fullName}
-                      onChange={(e) => setEditMemberForm({ ...editMemberForm, fullName: e.target.value })}
-                      style={{ width: "100%", padding: "0.55rem", borderRadius: "4px", border: "1px solid #cbd5e1", boxSizing: "border-box" }}
-                    />
+              <div
+                style={{
+                  backgroundColor: "#ffffff",
+                  borderRadius: "10px",
+                  maxWidth: "660px",
+                  width: "100%",
+                  maxHeight: "92vh",
+                  overflowY: "auto",
+                  boxShadow: "0 20px 45px rgba(0,0,0,0.25)",
+                }}
+              >
+                <div
+                  style={{
+                    backgroundColor: "#0e623a",
+                    color: "#ffffff",
+                    padding: "1rem 1.5rem",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    borderBottom: "3px solid #d4af37",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: "0.72rem", color: "#fef08a", fontWeight: 700, textTransform: "uppercase" }}>
+                      Admin Full Profile Editor
+                    </div>
+                    <h3 style={{ fontSize: "1.15rem", margin: "2px 0 0 0", fontWeight: 800 }}>
+                      Edit Member: {editingMember.registrationNumber}
+                    </h3>
                   </div>
-                  <div style={{ marginBottom: "0.85rem" }}>
-                    <label style={{ display: "block", fontSize: "0.85rem", fontWeight: 700, color: "#475569", marginBottom: "0.25rem" }}>
-                      Email Address
-                    </label>
-                    <input
-                      type="email"
-                      required
-                      value={editMemberForm.email}
-                      onChange={(e) => setEditMemberForm({ ...editMemberForm, email: e.target.value })}
-                      style={{ width: "100%", padding: "0.55rem", borderRadius: "4px", border: "1px solid #cbd5e1", boxSizing: "border-box" }}
-                    />
-                  </div>
-                  <div style={{ marginBottom: "1.25rem" }}>
-                    <label style={{ display: "block", fontSize: "0.85rem", fontWeight: 700, color: "#475569", marginBottom: "0.25rem" }}>
-                      Phone Number
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={editMemberForm.phone}
-                      onChange={(e) => setEditMemberForm({ ...editMemberForm, phone: e.target.value })}
-                      style={{ width: "100%", padding: "0.55rem", borderRadius: "4px", border: "1px solid #cbd5e1", boxSizing: "border-box" }}
-                    />
+                  <button
+                    type="button"
+                    onClick={() => setEditingMember(null)}
+                    style={{ background: "none", border: "none", color: "#ffffff", fontSize: "1.35rem", cursor: "pointer" }}
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <form onSubmit={handleUpdateMember} style={{ padding: "1.5rem" }}>
+                  {/* Passport Photo Upload on Behalf of Member */}
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "1rem",
+                      backgroundColor: "#f8fafc",
+                      border: "1px solid #e2e8f0",
+                      borderRadius: "8px",
+                      padding: "0.85rem 1rem",
+                      marginBottom: "1.25rem",
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: "64px",
+                        height: "78px",
+                        borderRadius: "6px",
+                        border: "1.5px solid #cbd5e1",
+                        backgroundColor: "#ffffff",
+                        overflow: "hidden",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        flexShrink: 0,
+                      }}
+                    >
+                      {editMemberForm.passportPhotoRef ? (
+                        <img
+                          src={editMemberForm.passportPhotoRef}
+                          alt={editMemberForm.fullName}
+                          style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                        />
+                      ) : (
+                        <span style={{ fontSize: "0.7rem", color: "#94a3b8" }}>No Photo</span>
+                      )}
+                    </div>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontSize: "0.85rem", fontWeight: 700, color: "#0f172a", marginBottom: "0.3rem" }}>
+                        Member Passport Photograph
+                      </div>
+                      <label
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "0.35rem",
+                          backgroundColor: "#f0fdf4",
+                          color: "#0e623a",
+                          border: "1px solid #0e623a",
+                          padding: "0.4rem 0.85rem",
+                          borderRadius: "5px",
+                          fontSize: "0.8rem",
+                          fontWeight: 700,
+                          cursor: editMediaUploading === "photo" ? "not-allowed" : "pointer",
+                        }}
+                      >
+                        {editMediaUploading === "photo" ? "Uploading Photo..." : "📷 Upload / Replace Photo"}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          disabled={editMediaUploading !== null}
+                          style={{ display: "none" }}
+                          onChange={handleAdminModalPhotoUpload}
+                        />
+                      </label>
+                    </div>
                   </div>
 
-                  {/* Practice Details Display in Admin Modal */}
+                  {/* Section 1: Identity & Contact */}
+                  <div style={{ fontSize: "0.78rem", fontWeight: 800, color: "#0e623a", textTransform: "uppercase", marginBottom: "0.65rem" }}>
+                    Account & Contact Information
+                  </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "0.85rem", marginBottom: "1.25rem" }}>
+                    <div>
+                      <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 700, color: "#475569", marginBottom: "0.25rem" }}>
+                        Full Legal Name
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={editMemberForm.fullName}
+                        onChange={(e) => setEditMemberForm({ ...editMemberForm, fullName: e.target.value })}
+                        style={{ width: "100%", padding: "0.55rem", borderRadius: "5px", border: "1px solid #cbd5e1", boxSizing: "border-box" }}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 700, color: "#475569", marginBottom: "0.25rem" }}>
+                        Member Standing
+                      </label>
+                      <select
+                        value={editMemberForm.memberStatus}
+                        onChange={(e) => setEditMemberForm({ ...editMemberForm, memberStatus: e.target.value })}
+                        style={{ width: "100%", padding: "0.55rem", borderRadius: "5px", border: "1px solid #cbd5e1", backgroundColor: "#ffffff", boxSizing: "border-box" }}
+                      >
+                        <option value="active">Active</option>
+                        <option value="inactive">Inactive</option>
+                        <option value="suspended">Suspended</option>
+                        <option value="deceased">Deceased</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 700, color: "#475569", marginBottom: "0.25rem" }}>
+                        Email Address
+                      </label>
+                      <input
+                        type="email"
+                        required
+                        value={editMemberForm.email}
+                        onChange={(e) => setEditMemberForm({ ...editMemberForm, email: e.target.value })}
+                        style={{ width: "100%", padding: "0.55rem", borderRadius: "5px", border: "1px solid #cbd5e1", boxSizing: "border-box" }}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 700, color: "#475569", marginBottom: "0.25rem" }}>
+                        Phone Number
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={editMemberForm.phone}
+                        onChange={(e) => setEditMemberForm({ ...editMemberForm, phone: e.target.value })}
+                        style={{ width: "100%", padding: "0.55rem", borderRadius: "5px", border: "1px solid #cbd5e1", boxSizing: "border-box" }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Section 2: Practice & Experience */}
+                  <div style={{ borderTop: "1px solid #e2e8f0", paddingTop: "1rem", marginBottom: "1.25rem" }}>
+                    <div style={{ fontSize: "0.78rem", fontWeight: 800, color: "#0e623a", textTransform: "uppercase", marginBottom: "0.65rem" }}>
+                      Practice, Experience & Location Details
+                    </div>
+
+                    <div style={{ marginBottom: "0.85rem" }}>
+                      <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 700, color: "#475569", marginBottom: "0.3rem" }}>
+                        Currently in Active Practice?
+                      </label>
+                      <div style={{ display: "flex", gap: "0.5rem" }}>
+                        <button
+                          type="button"
+                          onClick={() => setEditMemberForm({ ...editMemberForm, isCurrentlyPracticing: true })}
+                          style={{
+                            flex: 1,
+                            padding: "0.45rem 0.75rem",
+                            borderRadius: "5px",
+                            border: editMemberForm.isCurrentlyPracticing ? "2px solid #0e623a" : "1px solid #cbd5e1",
+                            backgroundColor: editMemberForm.isCurrentlyPracticing ? "#0e623a" : "#ffffff",
+                            color: editMemberForm.isCurrentlyPracticing ? "#ffffff" : "#334155",
+                            fontWeight: 700,
+                            fontSize: "0.82rem",
+                            cursor: "pointer",
+                          }}
+                        >
+                          Yes, Practicing
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditMemberForm({ ...editMemberForm, isCurrentlyPracticing: false })}
+                          style={{
+                            flex: 1,
+                            padding: "0.45rem 0.75rem",
+                            borderRadius: "5px",
+                            border: !editMemberForm.isCurrentlyPracticing ? "2px solid #64748b" : "1px solid #cbd5e1",
+                            backgroundColor: !editMemberForm.isCurrentlyPracticing ? "#64748b" : "#ffffff",
+                            color: !editMemberForm.isCurrentlyPracticing ? "#ffffff" : "#334155",
+                            fontWeight: 700,
+                            fontSize: "0.82rem",
+                            cursor: "pointer",
+                          }}
+                        >
+                          No, Not Active
+                        </button>
+                      </div>
+                    </div>
+
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "0.85rem", marginBottom: "0.85rem" }}>
+                      <div>
+                        <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 700, color: "#475569", marginBottom: "0.25rem" }}>
+                          Years of Experience
+                        </label>
+                        <select
+                          value={editMemberForm.yearsOfExperience}
+                          onChange={(e) => setEditMemberForm({ ...editMemberForm, yearsOfExperience: e.target.value })}
+                          style={{ width: "100%", padding: "0.55rem", borderRadius: "5px", border: "1px solid #cbd5e1", backgroundColor: "#ffffff", boxSizing: "border-box" }}
+                        >
+                          <option value="">-- Select Experience --</option>
+                          {EXPERIENCE_OPTIONS.map((exp) => (
+                            <option key={exp} value={exp}>{exp}</option>
+                          ))}
+                          {editMemberForm.yearsOfExperience && !EXPERIENCE_OPTIONS.includes(editMemberForm.yearsOfExperience) && (
+                            <option value={editMemberForm.yearsOfExperience}>{editMemberForm.yearsOfExperience}</option>
+                          )}
+                        </select>
+                      </div>
+                      <div>
+                        <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 700, color: "#475569", marginBottom: "0.25rem" }}>
+                          Current State of Practice
+                        </label>
+                        <select
+                          value={editMemberForm.practiceState}
+                          onChange={(e) => setEditMemberForm({ ...editMemberForm, practiceState: e.target.value })}
+                          style={{ width: "100%", padding: "0.55rem", borderRadius: "5px", border: "1px solid #cbd5e1", backgroundColor: "#ffffff", boxSizing: "border-box" }}
+                        >
+                          <option value="">-- Select State --</option>
+                          {NIGERIAN_STATES.map((st) => (
+                            <option key={st} value={st}>{st} State</option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div style={{ marginBottom: "0.85rem" }}>
+                      <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 700, color: "#475569", marginBottom: "0.3rem" }}>
+                        Type of Practice Setting
+                      </label>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: "0.45rem" }}>
+                        {[
+                          { key: "clinic", label: "Clinic / Maternity Centre" },
+                          { key: "shop", label: "Herbal Medicine Shop" },
+                          { key: "home", label: "Home / Mobile Practice" },
+                          { key: "other", label: "Other Practice" },
+                        ].map((opt) => (
+                          <button
+                            key={opt.key}
+                            type="button"
+                            onClick={() => setEditMemberForm({ ...editMemberForm, practiceType: opt.key })}
+                            style={{
+                              padding: "0.45rem 0.65rem",
+                              borderRadius: "5px",
+                              border: editMemberForm.practiceType === opt.key ? "2px solid #0e623a" : "1px solid #cbd5e1",
+                              backgroundColor: editMemberForm.practiceType === opt.key ? "#f0fdf4" : "#ffffff",
+                              color: editMemberForm.practiceType === opt.key ? "#0e623a" : "#334155",
+                              fontWeight: editMemberForm.practiceType === opt.key ? 700 : 500,
+                              fontSize: "0.8rem",
+                              cursor: "pointer",
+                              textAlign: "left",
+                            }}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                      {editMemberForm.practiceType === "other" && (
+                        <input
+                          type="text"
+                          placeholder="Specify practice setting..."
+                          value={editOtherPracticeText}
+                          onChange={(e) => setEditOtherPracticeText(e.target.value)}
+                          style={{ width: "100%", marginTop: "0.5rem", padding: "0.55rem", borderRadius: "5px", border: "1px solid #cbd5e1", boxSizing: "border-box" }}
+                        />
+                      )}
+                    </div>
+
+                    <div>
+                      <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 700, color: "#475569", marginBottom: "0.25rem" }}>
+                        Physical Clinic / Shop Address
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={editMemberForm.practiceAddress}
+                        onChange={(e) => setEditMemberForm({ ...editMemberForm, practiceAddress: e.target.value })}
+                        placeholder="Clinic, shop, or practice location address"
+                        style={{ width: "100%", padding: "0.55rem", borderRadius: "5px", border: "1px solid #cbd5e1", fontFamily: "inherit", boxSizing: "border-box" }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Section 3: Optional License / Certificate */}
                   <div
                     style={{
                       backgroundColor: "#f8fafc",
                       border: "1px solid #e2e8f0",
-                      borderRadius: "6px",
-                      padding: "0.85rem",
+                      borderRadius: "8px",
+                      padding: "1rem",
                       marginBottom: "1.25rem",
-                      fontSize: "0.82rem",
                     }}
                   >
-                    <div style={{ fontWeight: 800, color: "#0e623a", marginBottom: "0.4rem", textTransform: "uppercase", fontSize: "0.75rem" }}>
-                      Practitioner Practice & License Record
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.65rem" }}>
+                      <div style={{ fontSize: "0.8rem", fontWeight: 800, color: "#0e623a", textTransform: "uppercase" }}>
+                        License / Certificate (Optional)
+                      </div>
+                      <div style={{ display: "flex", gap: "0.4rem" }}>
+                        <button
+                          type="button"
+                          onClick={() => setEditMemberForm({ ...editMemberForm, hasLicense: false })}
+                          style={{
+                            padding: "0.3rem 0.65rem",
+                            borderRadius: "4px",
+                            border: !editMemberForm.hasLicense ? "1.5px solid #64748b" : "1px solid #cbd5e1",
+                            backgroundColor: !editMemberForm.hasLicense ? "#64748b" : "#ffffff",
+                            color: !editMemberForm.hasLicense ? "#ffffff" : "#475569",
+                            fontSize: "0.78rem",
+                            fontWeight: 700,
+                            cursor: "pointer",
+                          }}
+                        >
+                          No License
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditMemberForm({ ...editMemberForm, hasLicense: true })}
+                          style={{
+                            padding: "0.3rem 0.65rem",
+                            borderRadius: "4px",
+                            border: editMemberForm.hasLicense ? "1.5px solid #0e623a" : "1px solid #cbd5e1",
+                            backgroundColor: editMemberForm.hasLicense ? "#0e623a" : "#ffffff",
+                            color: editMemberForm.hasLicense ? "#ffffff" : "#475569",
+                            fontSize: "0.78rem",
+                            fontWeight: 700,
+                            cursor: "pointer",
+                          }}
+                        >
+                          Has License
+                        </button>
+                      </div>
                     </div>
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
-                      <div>
-                        <span style={{ color: "#64748b" }}>State: </span>
-                        <strong>{editingMember.practiceState || "Not Specified"}</strong>
-                      </div>
-                      <div>
-                        <span style={{ color: "#64748b" }}>Experience: </span>
-                        <strong>{editingMember.yearsOfExperience || "Not Specified"}</strong>
-                      </div>
-                      <div style={{ gridColumn: "1 / -1" }}>
-                        <span style={{ color: "#64748b" }}>Facility Type: </span>
-                        <strong>
-                          {editingMember.practiceType === "clinic"
-                            ? "Clinic / Maternity Centre"
-                            : editingMember.practiceType === "shop"
-                            ? "Herbal Medicine Shop / Store"
-                            : editingMember.practiceType === "home"
-                            ? "Home / Mobile Practice"
-                            : editingMember.practiceType || "Not Specified"}
-                        </strong>
-                      </div>
-                      <div style={{ gridColumn: "1 / -1" }}>
-                        <span style={{ color: "#64748b" }}>Address: </span>
-                        <strong>{editingMember.practiceAddress || "No address provided"}</strong>
-                      </div>
-                      {editingMember.hasLicense && (
-                        <div style={{ gridColumn: "1 / -1", borderTop: "1px dashed #cbd5e1", paddingTop: "0.4rem" }}>
-                          <span style={{ color: "#64748b" }}>License: </span>
-                          <strong>{editingMember.licenseNumber || "Recorded"}</strong>
-                          {editingMember.licenseIssuer && ` (${editingMember.licenseIssuer})`}
+
+                    {editMemberForm.hasLicense && (
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))", gap: "0.65rem", marginBottom: "0.75rem" }}>
+                        <div>
+                          <label style={{ display: "block", fontSize: "0.78rem", fontWeight: 700, color: "#475569", marginBottom: "0.2rem" }}>
+                            License Number
+                          </label>
+                          <input
+                            type="text"
+                            value={editMemberForm.licenseNumber}
+                            onChange={(e) => setEditMemberForm({ ...editMemberForm, licenseNumber: e.target.value })}
+                            style={{ width: "100%", padding: "0.45rem", borderRadius: "4px", border: "1px solid #cbd5e1", fontSize: "0.84rem", boxSizing: "border-box" }}
+                          />
                         </div>
-                      )}
-                      {editingMember.licenseDocumentRef && (
-                        <div style={{ gridColumn: "1 / -1", marginTop: "0.2rem" }}>
-                          <a
-                            href={editingMember.licenseDocumentRef}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            style={{ color: "#0e623a", fontWeight: 700, textDecoration: "underline" }}
+                        <div>
+                          <label style={{ display: "block", fontSize: "0.78rem", fontWeight: 700, color: "#475569", marginBottom: "0.2rem" }}>
+                            Issuing Authority
+                          </label>
+                          <input
+                            type="text"
+                            value={editMemberForm.licenseIssuer}
+                            onChange={(e) => setEditMemberForm({ ...editMemberForm, licenseIssuer: e.target.value })}
+                            style={{ width: "100%", padding: "0.45rem", borderRadius: "4px", border: "1px solid #cbd5e1", fontSize: "0.84rem", boxSizing: "border-box" }}
+                          />
+                        </div>
+                        <div>
+                          <label style={{ display: "block", fontSize: "0.78rem", fontWeight: 700, color: "#475569", marginBottom: "0.2rem" }}>
+                            State Issued
+                          </label>
+                          <select
+                            value={editMemberForm.licenseState}
+                            onChange={(e) => setEditMemberForm({ ...editMemberForm, licenseState: e.target.value })}
+                            style={{ width: "100%", padding: "0.45rem", borderRadius: "4px", border: "1px solid #cbd5e1", fontSize: "0.84rem", backgroundColor: "#ffffff", boxSizing: "border-box" }}
                           >
-                            📄 View Attached License / Certificate Document
-                          </a>
+                            <option value="">-- Select State --</option>
+                            {NIGERIAN_STATES.map((st) => (
+                              <option key={st} value={st}>{st}</option>
+                            ))}
+                          </select>
                         </div>
+                      </div>
+                    )}
+
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
+                      <label
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "0.35rem",
+                          backgroundColor: "#ffffff",
+                          color: "#0e623a",
+                          border: "1px solid #0e623a",
+                          padding: "0.38rem 0.8rem",
+                          borderRadius: "5px",
+                          fontSize: "0.78rem",
+                          fontWeight: 700,
+                          cursor: editMediaUploading === "doc" ? "not-allowed" : "pointer",
+                        }}
+                      >
+                        {editMediaUploading === "doc" ? "Uploading..." : "📁 Upload License / Certificate (JPG, PNG, PDF)"}
+                        <input
+                          type="file"
+                          accept="image/*,application/pdf"
+                          disabled={editMediaUploading !== null}
+                          style={{ display: "none" }}
+                          onChange={handleAdminModalDocUpload}
+                        />
+                      </label>
+                      {editMemberForm.licenseDocumentRef && (
+                        <a
+                          href={editMemberForm.licenseDocumentRef}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{ color: "#0e623a", fontWeight: 700, fontSize: "0.8rem", textDecoration: "underline" }}
+                        >
+                          📄 View Attached Document
+                        </a>
                       )}
                     </div>
                   </div>
+
                   <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.75rem" }}>
                     <button
                       type="button"
                       onClick={() => setEditingMember(null)}
-                      style={{ backgroundColor: "#f1f5f9", color: "#475569", border: "none", padding: "0.5rem 1rem", borderRadius: "4px", cursor: "pointer" }}
+                      style={{ backgroundColor: "#f1f5f9", color: "#475569", border: "none", padding: "0.6rem 1.1rem", borderRadius: "5px", fontWeight: 600, cursor: "pointer" }}
                     >
                       Cancel
                     </button>
                     <button
                       type="submit"
-                      style={{ backgroundColor: "#0e623a", color: "#ffffff", border: "none", padding: "0.5rem 1.25rem", borderRadius: "4px", fontWeight: 700, cursor: "pointer" }}
+                      disabled={editSaving}
+                      style={{ backgroundColor: "#0e623a", color: "#ffffff", border: "none", padding: "0.6rem 1.4rem", borderRadius: "5px", fontWeight: 700, cursor: editSaving ? "not-allowed" : "pointer" }}
                     >
-                      Save Profile Changes
+                      {editSaving ? "Saving..." : "Save Profile Changes"}
                     </button>
                   </div>
                 </form>

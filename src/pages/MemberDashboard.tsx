@@ -6,6 +6,7 @@ import { ErrorAlert } from "../components/ErrorAlert";
 import { Logo } from "../components/Logo";
 import { useEscapeKey } from "../hooks/useEscapeKey";
 import { compressImageForUpload } from "../utils/imageCompress";
+import founderSignature from "../assets/founder-signature.png";
 
 const NIGERIAN_STATES = [
   "Abia", "Adamawa", "Akwa Ibom", "Anambra", "Bauchi", "Bayelsa", "Benue", "Borno",
@@ -200,8 +201,8 @@ export const MemberDashboard: React.FC = () => {
       setPhotoStatusLabel("Uploading photo...");
       const res = await api.uploadMemberSelfPhoto(preparedFile);
       if (res.success) {
-        if (res.cardIssued) {
-          setSuccessMessage("Passport photograph uploaded! Your official AMTMP ID card is now issued and ready.");
+        if (res.readyForAdminApproval || (profile?.yearsOfExperience && profile?.practiceState && profile?.practiceAddress)) {
+          setSuccessMessage("Passport photograph uploaded! Processing, wait for admin approval.");
         } else {
           setSuccessMessage("Passport photograph uploaded successfully.");
         }
@@ -292,12 +293,12 @@ export const MemberDashboard: React.FC = () => {
         practiceType: finalPracticeType,
       });
       if (res.success) {
-        if (res.cardIssued) {
-          setSuccessMessage("Your official AMTMP ID card is now issued and available.");
-        } else if (!profile?.passportPhotoRef) {
-          setSuccessMessage("Practice details recorded. Please upload your passport photograph above to complete your card.");
-        } else {
+        if (hasIssuedCard) {
           setSuccessMessage("Practice details updated successfully.");
+        } else if (profile?.passportPhotoRef || account?.passportPhotoRef) {
+          setSuccessMessage("Profile submitted! Processing, wait for admin approval.");
+        } else {
+          setSuccessMessage("Practice details recorded. Please upload your passport photograph above so your card can be processed.");
         }
         await fetchProfileAndCard();
         setShowPracticeForm(false);
@@ -319,6 +320,11 @@ export const MemberDashboard: React.FC = () => {
   const isPending = status === "pending";
 
   const hasIssuedCard = Boolean(cardData && (cardData.hasCard || cardData.card));
+  const hasPhoto = Boolean(profile?.passportPhotoRef || account?.passportPhotoRef);
+  const hasPracticeDetails = Boolean(
+    profile?.yearsOfExperience && profile?.practiceState && profile?.practiceAddress
+  );
+  const isProcessingApproval = !hasIssuedCard && hasPhoto && hasPracticeDetails;
   const cardDetails = cardData?.card || {};
   const memberDetails = cardData?.member || profile || {};
   const qrDataUrl = cardData?.qrCodeDataUrl || cardDetails.qrDataUri;
@@ -599,8 +605,12 @@ export const MemberDashboard: React.FC = () => {
               <div style={{ fontSize: "0.8rem", color: "#64748b", textTransform: "uppercase", fontWeight: 700 }}>
                 ID Card Status
               </div>
-              <h2 style={{ fontSize: "1.3rem", color: "#0f172a", margin: "0.25rem 0 0 0", fontWeight: 800 }}>
-                {hasIssuedCard ? "Card Available" : "Not Yet Issued"}
+              <h2 style={{ fontSize: "1.3rem", color: isProcessingApproval ? "#0e623a" : "#0f172a", margin: "0.25rem 0 0 0", fontWeight: 800 }}>
+                {hasIssuedCard
+                  ? "Card Available"
+                  : isProcessingApproval
+                  ? "Processing, wait for admin approval"
+                  : "Not Yet Issued"}
               </h2>
             </div>
 
@@ -773,17 +783,16 @@ export const MemberDashboard: React.FC = () => {
                   <div
                     style={{
                       backgroundColor: "#f8fafc",
-                      padding: "0.4rem 1rem",
+                      padding: "0.45rem 1rem",
                       borderTop: "1px solid #e2e8f0",
                       display: "flex",
-                      justifyContent: "space-between",
+                      justifyContent: "flex-start",
                       alignItems: "center",
                       fontSize: "0.68rem",
                       color: "#64748b",
                     }}
                   >
                     <span>Card Code: <strong>{cardDetails.verificationCode || "—"}</strong></span>
-                    <span>AMTMP Official</span>
                   </div>
                 </div>
 
@@ -819,36 +828,45 @@ export const MemberDashboard: React.FC = () => {
                     ASSOCIATION OF MEDICAL AND TRADITIONAL MEDICINE PRACTITIONERS
                   </div>
 
-                  <div style={{ padding: "1.2rem", fontSize: "0.75rem", color: "#334155", lineHeight: "1.5" }}>
-                    <p style={{ margin: "0 0 0.6rem 0", fontWeight: 600 }}>
+                  <div style={{ padding: "1.1rem 1.2rem 0.9rem 1.2rem", fontSize: "0.75rem", color: "#334155", lineHeight: "1.5" }}>
+                    <p style={{ margin: "0 0 0.55rem 0", fontWeight: 600 }}>
                       This official credential certifies that the bearer is a registered, approved practitioner in good standing with AMTMP.
                     </p>
-                    <p style={{ margin: "0 0 0.6rem 0", color: "#64748b" }}>
+                    <p style={{ margin: "0 0 0.55rem 0", color: "#64748b" }}>
                       Any alteration or unauthorized possession of this identification invalidates the credential.
                     </p>
-                    <p style={{ margin: 0, color: "#64748b" }}>
-                      <strong>If found, please return to any AMTMP secretariat office or visit amtmp.org.</strong>
+                    <p style={{ margin: 0, color: "#1e293b" }}>
+                      <strong>If found, please call 07067090269 or visit amtmpng.com.</strong>
                     </p>
                   </div>
 
                   <div
                     style={{
                       backgroundColor: "#f8fafc",
-                      padding: "0.6rem 1rem",
+                      padding: "0.5rem 1.2rem 0.65rem 1.2rem",
                       borderTop: "1px solid #e2e8f0",
                       display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      fontSize: "0.68rem",
-                      color: "#475569",
+                      justifyContent: "flex-start",
+                      alignItems: "flex-end",
+                      fontSize: "0.7rem",
+                      color: "#334155",
                     }}
                   >
-                    <div>
-                      <div style={{ fontWeight: 700 }}>National Registrar</div>
-                      <div style={{ color: "#94a3b8", fontSize: "0.62rem" }}>Authorized Signature</div>
-                    </div>
-                    <div style={{ textAlign: "right", fontWeight: 700, color: "#0e623a" }}>
-                      AMTMP NATIONAL SECRETARIAT
+                    <div style={{ display: "inline-flex", flexDirection: "column", alignItems: "flex-start" }}>
+                      <img
+                        src={founderSignature}
+                        alt="Founder Signature"
+                        style={{
+                          height: "36px",
+                          width: "auto",
+                          objectFit: "contain",
+                          display: "block",
+                          marginBottom: "2px",
+                        }}
+                      />
+                      <div style={{ width: "120px", borderTop: "1px solid #94a3b8", paddingTop: "3px", fontWeight: 700, color: "#0f172a" }}>
+                        Founder
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -969,91 +987,145 @@ export const MemberDashboard: React.FC = () => {
             </div>
           ) : (
             <div>
-              {/* ID Card Pending - Profile Completion Checklist & Form */}
-              <div
-                style={{
-                  backgroundColor: "#fffbeb",
-                  border: "1px solid #fef3c7",
-                  borderLeft: "5px solid #d97706",
-                  padding: "1.25rem 1.5rem",
-                  borderRadius: "8px",
-                  marginBottom: "1.5rem",
-                }}
-              >
-                <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", marginBottom: "0.4rem" }}>
-                  <span style={{ fontSize: "1.2rem" }}>⚠️</span>
-                  <h3 style={{ fontSize: "1.1rem", color: "#92400e", margin: 0, fontWeight: 800 }}>
-                    Profile Completion Required for ID Card Issuance
-                  </h3>
-                </div>
-                <p style={{ color: "#78350f", margin: "0 0 1rem 0", fontSize: "0.92rem", lineHeight: "1.5" }}>
-                  We need you to complete two simple steps so your official AMTMP Identification Card can be generated with your photo and registered practice details:
-                </p>
-
-                {/* 2-Step Visual Checklist */}
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "0.75rem" }}>
-                  <div
-                    style={{
-                      backgroundColor: (profile?.passportPhotoRef || account?.passportPhotoRef) ? "#f0fdf4" : "#ffffff",
-                      border: (profile?.passportPhotoRef || account?.passportPhotoRef) ? "1.5px solid #86efac" : "1.5px dashed #d97706",
-                      padding: "0.85rem 1rem",
-                      borderRadius: "6px",
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "0.75rem",
-                    }}
-                  >
-                    <span style={{ fontSize: "1.3rem" }}>
-                      {(profile?.passportPhotoRef || account?.passportPhotoRef) ? "✅" : "📷"}
-                    </span>
-                    <div>
-                      <div style={{ fontSize: "0.82rem", fontWeight: 800, color: (profile?.passportPhotoRef || account?.passportPhotoRef) ? "#166534" : "#92400e" }}>
-                        Step 1: Passport Photograph
-                      </div>
-                      <div style={{ fontSize: "0.75rem", color: "#64748b", marginTop: "2px" }}>
-                        {(profile?.passportPhotoRef || account?.passportPhotoRef) ? (
-                          <strong style={{ color: "#166534" }}>Photo Uploaded</strong>
-                        ) : (
-                          "Tap the photo box above to upload"
-                        )}
+              {isProcessingApproval ? (
+                <div
+                  style={{
+                    backgroundColor: "#f0fdf4",
+                    border: "1px solid #bbf7d0",
+                    borderLeft: "5px solid #0e623a",
+                    padding: "1.25rem 1.5rem",
+                    borderRadius: "8px",
+                    marginBottom: "1rem",
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.75rem", marginBottom: "0.5rem" }}>
+                    <h3 style={{ fontSize: "1.1rem", color: "#0e623a", margin: 0, fontWeight: 800 }}>
+                      ⏳ Processing, wait for admin approval.
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setShowPracticeForm(!showPracticeForm)}
+                      style={{
+                        backgroundColor: "#ffffff",
+                        color: "#0e623a",
+                        border: "1px solid #cbd5e1",
+                        padding: "0.4rem 0.85rem",
+                        borderRadius: "6px",
+                        fontWeight: 700,
+                        fontSize: "0.82rem",
+                        cursor: "pointer",
+                      }}
+                    >
+                      {showPracticeForm ? "✕ Hide Edit Form" : "✏️ Update Practice Details"}
+                    </button>
+                  </div>
+                  <p style={{ color: "#166534", margin: "0 0 1rem 0", fontSize: "0.92rem", lineHeight: "1.5" }}>
+                    Your passport photograph and practice profile have been received. Please wait while the AMTMP administrator reviews your details and assigns your official ID card.
+                  </p>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "0.75rem" }}>
+                    <div style={{ backgroundColor: "#ffffff", border: "1.5px solid #86efac", padding: "0.75rem 1rem", borderRadius: "6px", display: "flex", alignItems: "center", gap: "0.65rem" }}>
+                      <span style={{ fontSize: "1.2rem" }}>✅</span>
+                      <div>
+                        <div style={{ fontSize: "0.82rem", fontWeight: 800, color: "#166534" }}>Step 1: Passport Photograph</div>
+                        <div style={{ fontSize: "0.75rem", color: "#166534", fontWeight: 600 }}>Photo Uploaded</div>
                       </div>
                     </div>
-                  </div>
-
-                  <div
-                    style={{
-                      backgroundColor: (profile?.yearsOfExperience && profile?.practiceState && profile?.practiceAddress) ? "#f0fdf4" : "#ffffff",
-                      border: (profile?.yearsOfExperience && profile?.practiceState && profile?.practiceAddress) ? "1.5px solid #86efac" : "1.5px dashed #d97706",
-                      padding: "0.85rem 1rem",
-                      borderRadius: "6px",
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "0.75rem",
-                    }}
-                  >
-                    <span style={{ fontSize: "1.3rem" }}>
-                      {(profile?.yearsOfExperience && profile?.practiceState && profile?.practiceAddress) ? "✅" : "📝"}
-                    </span>
-                    <div>
-                      <div style={{ fontSize: "0.82rem", fontWeight: 800, color: (profile?.yearsOfExperience && profile?.practiceState && profile?.practiceAddress) ? "#166534" : "#92400e" }}>
-                        Step 2: Practice & Address Details
-                      </div>
-                      <div style={{ fontSize: "0.75rem", color: "#64748b", marginTop: "2px" }}>
-                        {(profile?.yearsOfExperience && profile?.practiceState && profile?.practiceAddress) ? (
-                          <strong style={{ color: "#166534" }}>Details Completed</strong>
-                        ) : (
-                          "Please fill out the form below"
-                        )}
+                    <div style={{ backgroundColor: "#ffffff", border: "1.5px solid #86efac", padding: "0.75rem 1rem", borderRadius: "6px", display: "flex", alignItems: "center", gap: "0.65rem" }}>
+                      <span style={{ fontSize: "1.2rem" }}>✅</span>
+                      <div>
+                        <div style={{ fontSize: "0.82rem", fontWeight: 800, color: "#166534" }}>Step 2: Practice & Address Details</div>
+                        <div style={{ fontSize: "0.75rem", color: "#166534", fontWeight: 600 }}>Details Submitted</div>
                       </div>
                     </div>
                   </div>
                 </div>
-              </div>
+              ) : (
+                /* ID Card Pending - Profile Completion Checklist */
+                <div
+                  style={{
+                    backgroundColor: "#fffbeb",
+                    border: "1px solid #fef3c7",
+                    borderLeft: "5px solid #d97706",
+                    padding: "1.25rem 1.5rem",
+                    borderRadius: "8px",
+                    marginBottom: "1.5rem",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", marginBottom: "0.4rem" }}>
+                    <span style={{ fontSize: "1.2rem" }}>⚠️</span>
+                    <h3 style={{ fontSize: "1.1rem", color: "#92400e", margin: 0, fontWeight: 800 }}>
+                      Profile Completion Required for ID Card Issuance
+                    </h3>
+                  </div>
+                  <p style={{ color: "#78350f", margin: "0 0 1rem 0", fontSize: "0.92rem", lineHeight: "1.5" }}>
+                    Please complete the two steps below so the AMTMP administrator can review and issue your official Identification Card:
+                  </p>
+
+                  {/* 2-Step Visual Checklist */}
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "0.75rem" }}>
+                    <div
+                      style={{
+                        backgroundColor: hasPhoto ? "#f0fdf4" : "#ffffff",
+                        border: hasPhoto ? "1.5px solid #86efac" : "1.5px dashed #d97706",
+                        padding: "0.85rem 1rem",
+                        borderRadius: "6px",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "0.75rem",
+                      }}
+                    >
+                      <span style={{ fontSize: "1.3rem" }}>
+                        {hasPhoto ? "✅" : "📷"}
+                      </span>
+                      <div>
+                        <div style={{ fontSize: "0.82rem", fontWeight: 800, color: hasPhoto ? "#166534" : "#92400e" }}>
+                          Step 1: Passport Photograph
+                        </div>
+                        <div style={{ fontSize: "0.75rem", color: "#64748b", marginTop: "2px" }}>
+                          {hasPhoto ? (
+                            <strong style={{ color: "#166534" }}>Photo Uploaded</strong>
+                          ) : (
+                            "Tap the photo box above to upload"
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div
+                      style={{
+                        backgroundColor: hasPracticeDetails ? "#f0fdf4" : "#ffffff",
+                        border: hasPracticeDetails ? "1.5px solid #86efac" : "1.5px dashed #d97706",
+                        padding: "0.85rem 1rem",
+                        borderRadius: "6px",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "0.75rem",
+                      }}
+                    >
+                      <span style={{ fontSize: "1.3rem" }}>
+                        {hasPracticeDetails ? "✅" : "📝"}
+                      </span>
+                      <div>
+                        <div style={{ fontSize: "0.82rem", fontWeight: 800, color: hasPracticeDetails ? "#166534" : "#92400e" }}>
+                          Step 2: Practice & Address Details
+                        </div>
+                        <div style={{ fontSize: "0.75rem", color: "#64748b", marginTop: "2px" }}>
+                          {hasPracticeDetails ? (
+                            <strong style={{ color: "#166534" }}>Details Completed</strong>
+                          ) : (
+                            "Please fill out the form below"
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
-          {/* Practice Details Form (Shown when card not yet issued OR when editing) */}
-          {(!hasIssuedCard || showPracticeForm) && (
+          {/* Practice Details Form (Shown when profile incomplete OR when user clicks Update) */}
+          {((!hasIssuedCard && !isProcessingApproval) || showPracticeForm) && (
             <div
               style={{
                 backgroundColor: "#f8fafc",
@@ -1775,17 +1847,16 @@ export const MemberDashboard: React.FC = () => {
                 <div
                   style={{
                     backgroundColor: "#f8fafc",
-                    padding: "0.4rem 1rem",
+                    padding: "0.45rem 1rem",
                     borderTop: "1px solid #e2e8f0",
                     display: "flex",
-                    justifyContent: "space-between",
+                    justifyContent: "flex-start",
                     alignItems: "center",
                     fontSize: "0.68rem",
                     color: "#64748b",
                   }}
                 >
                   <span>Card Code: <strong>{cardDetails.verificationCode || "—"}</strong></span>
-                  <span>AMTMP Official</span>
                 </div>
               </div>
 
@@ -1818,36 +1889,45 @@ export const MemberDashboard: React.FC = () => {
                   ASSOCIATION OF MEDICAL AND TRADITIONAL MEDICINE PRACTITIONERS
                 </div>
 
-                <div style={{ padding: "1.2rem", fontSize: "0.75rem", color: "#334155", lineHeight: "1.5" }}>
-                  <p style={{ margin: "0 0 0.6rem 0", fontWeight: 600 }}>
+                <div style={{ padding: "1.1rem 1.2rem 0.9rem 1.2rem", fontSize: "0.75rem", color: "#334155", lineHeight: "1.5" }}>
+                  <p style={{ margin: "0 0 0.55rem 0", fontWeight: 600 }}>
                     This official credential certifies that the bearer is a registered, approved practitioner in good standing with AMTMP.
                   </p>
-                  <p style={{ margin: "0 0 0.6rem 0", color: "#64748b" }}>
+                  <p style={{ margin: "0 0 0.55rem 0", color: "#64748b" }}>
                     Any alteration or unauthorized possession of this identification invalidates the credential.
                   </p>
-                  <p style={{ margin: 0, color: "#64748b" }}>
-                    <strong>If found, please return to any AMTMP secretariat office or visit amtmp.org.</strong>
+                  <p style={{ margin: 0, color: "#1e293b" }}>
+                    <strong>If found, please call 07067090269 or visit amtmpng.com.</strong>
                   </p>
                 </div>
 
                 <div
                   style={{
                     backgroundColor: "#f8fafc",
-                    padding: "0.6rem 1rem",
+                    padding: "0.5rem 1.2rem 0.65rem 1.2rem",
                     borderTop: "1px solid #e2e8f0",
                     display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    fontSize: "0.68rem",
-                    color: "#475569",
+                    justifyContent: "flex-start",
+                    alignItems: "flex-end",
+                    fontSize: "0.7rem",
+                    color: "#334155",
                   }}
                 >
-                  <div>
-                    <div style={{ fontWeight: 700 }}>National Registrar</div>
-                    <div style={{ color: "#94a3b8", fontSize: "0.62rem" }}>Authorized Signature</div>
-                  </div>
-                  <div style={{ textAlign: "right", fontWeight: 700, color: "#0e623a" }}>
-                    AMTMP NATIONAL SECRETARIAT
+                  <div style={{ display: "inline-flex", flexDirection: "column", alignItems: "flex-start" }}>
+                    <img
+                      src={founderSignature}
+                      alt="Founder Signature"
+                      style={{
+                        height: "36px",
+                        width: "auto",
+                        objectFit: "contain",
+                        display: "block",
+                        marginBottom: "2px",
+                      }}
+                    />
+                    <div style={{ width: "120px", borderTop: "1px solid #94a3b8", paddingTop: "3px", fontWeight: 700, color: "#0f172a" }}>
+                      Founder
+                    </div>
                   </div>
                 </div>
               </div>
