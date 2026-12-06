@@ -205,7 +205,13 @@ export const api = {
       throw new Error(data?.error || `Upload failed with status ${response.status}`);
     }
 
-    return data as { success: boolean; message: string; passportPhotoRef: string; cardIssued?: boolean };
+    return data as {
+      success: boolean;
+      message: string;
+      passportPhotoRef: string;
+      cardIssued?: boolean;
+      readyForAdminApproval?: boolean;
+    };
   },
 
   updateMemberPracticeProfile: (data: {
@@ -225,6 +231,7 @@ export const api = {
       message: string;
       member: any;
       cardIssued?: boolean;
+      readyForAdminApproval?: boolean;
     }>("/member/auth/practice-profile", {
       method: "PUT",
       body: JSON.stringify(data),
@@ -327,12 +334,45 @@ export const api = {
       fullName?: string;
       email?: string;
       phone?: string;
+      memberStatus?: string;
+      isCurrentlyPracticing?: boolean;
+      yearsOfExperience?: string;
+      practiceType?: string;
+      practiceState?: string;
+      practiceAddress?: string;
+      hasLicense?: boolean;
+      licenseNumber?: string;
+      licenseIssuer?: string;
+      licenseState?: string;
+      licenseDocumentRef?: string;
     }
   ) =>
     request<{ success: boolean; message: string; member: any }>(`/admin/members/${id}`, {
       method: "PUT",
       body: JSON.stringify(data),
     }),
+
+  uploadAdminMemberLicenseDocument: async (id: number, file: File) => {
+    const formData = new FormData();
+    formData.append("document", file);
+
+    const response = await fetch(`${API_BASE}/admin/members/${id}/license-document`, {
+      method: "POST",
+      credentials: "include",
+      body: formData,
+    });
+
+    const data = await response.json().catch(() => ({
+      success: false,
+      error: "Unable to parse server response.",
+    }));
+
+    if (!response.ok) {
+      throw new Error(data?.error || `Document upload failed with status ${response.status}`);
+    }
+
+    return data as { success: boolean; message: string; licenseDocumentRef: string };
+  },
 
   deactivateMember: (id: number) =>
     request<{ success: boolean; message: string; member: any }>(
