@@ -540,32 +540,21 @@ memberAuthRouter.post(
         await deleteUploadedFileByRef(db, previousPhotoRef);
       }
 
-      // If practice details are already completed, auto-issue ID card if not yet issued
-      let cardIssued = false;
+      // ID cards are manually assigned by administrators after review (no auto-issuance)
       const isPracticeComplete = Boolean(
         member.yearsOfExperience &&
         member.practiceState &&
         member.practiceAddress
       );
 
-      if (isPracticeComplete) {
-        const existingCard = await (db as any)
-          .select()
-          .from(idCards)
-          .where(and(eq(idCards.memberId, member.id), eq(idCards.status, "active")))
-          .limit(1);
-
-        if (!existingCard || existingCard.length === 0) {
-          await issueMemberIdCard(db, member.id);
-          cardIssued = true;
-        }
-      }
-
       return res.json({
         success: true,
-        message: "Passport photograph uploaded successfully.",
+        message: isPracticeComplete
+          ? "Passport photograph uploaded! Status: Processing, wait for admin approval."
+          : "Passport photograph uploaded successfully.",
         passportPhotoRef: photoRef,
-        cardIssued,
+        cardIssued: false,
+        readyForAdminApproval: isPracticeComplete,
       });
     } catch (err) {
       next(err);
@@ -760,26 +749,17 @@ memberAuthRouter.put("/practice-profile", requireMember, async (req, res, next) 
 
     const updatedMember = updatedRows[0];
 
-    // Check if member already has passport photo. If yes and no active card exists, auto-issue the ID card!
-    let cardIssued = false;
-    if (updatedMember.passportPhotoRef) {
-      const existingCard = await (db as any)
-        .select()
-        .from(idCards)
-        .where(and(eq(idCards.memberId, member.id), eq(idCards.status, "active")))
-        .limit(1);
-
-      if (!existingCard || existingCard.length === 0) {
-        await issueMemberIdCard(db, member.id);
-        cardIssued = true;
-      }
-    }
+    // ID cards are manually assigned by administrators after review (no auto-issuance)
+    const readyForAdminApproval = Boolean(updatedMember.passportPhotoRef);
 
     return res.json({
       success: true,
-      message: "Your practitioner practice details have been saved successfully.",
+      message: readyForAdminApproval
+        ? "Profile submitted! Status: Processing, wait for admin approval."
+        : "Your practitioner practice details have been saved successfully.",
       member: updatedMember,
-      cardIssued,
+      cardIssued: false,
+      readyForAdminApproval,
     });
   } catch (err) {
     next(err);

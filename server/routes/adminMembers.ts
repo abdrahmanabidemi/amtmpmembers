@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { eq, or, ilike, and, desc } from "drizzle-orm";
+import { eq, or, ilike, and, desc, ne } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import { members, memberAccounts, idCards } from "../db/schema.js";
 import { requireAdmin } from "../auth/middleware.js";
@@ -10,6 +10,10 @@ import {
   validateImageMagicBytes,
   detectImageMimeType,
   generatePassportFilename,
+  documentUpload,
+  validateDocumentMagicBytes,
+  detectDocumentMimeType,
+  generateDocumentFilename,
   saveUploadedFile,
   deleteUploadedFileByRef,
 } from "../services/fileUpload.js";
@@ -278,7 +282,7 @@ adminMembersRouter.post("/", async (req, res, next) => {
 });
 
 /**
- * Edit Member Profile
+ * Edit Member Profile (Full Admin Override — Contact, Status, Practice, Experience & Licensing)
  */
 adminMembersRouter.put("/:id", async (req, res, next) => {
   try {
@@ -287,7 +291,22 @@ adminMembersRouter.put("/:id", async (req, res, next) => {
       return res.status(400).json({ success: false, error: "Invalid member ID." });
     }
 
-    const { fullName, phone, memberStatus } = req.body;
+    const {
+      fullName,
+      email,
+      phone,
+      memberStatus,
+      isCurrentlyPracticing,
+      yearsOfExperience,
+      practiceType,
+      practiceState,
+      practiceAddress,
+      hasLicense,
+      licenseNumber,
+      licenseIssuer,
+      licenseState,
+      licenseDocumentRef,
+    } = req.body;
     const db = await getDb();
 
     const memRows = await (db as any)
@@ -302,7 +321,51 @@ adminMembersRouter.put("/:id", async (req, res, next) => {
 
     const member = memRows[0];
 
-    // Update members table
+    const accountRows = await (db as any)
+      .select()
+      .from(memberAccounts)
+      .where(eq(memberAccounts.id, member.memberAccountId))
+      .limit(1);
+
+    const existingAccount = accountRows?.[0];
+
+    // Check email uniqueness if changing email
+    const cleanEmail =
+      typeof email === "string" && email.trim().length > 0
+        ? email.trim().toLowerCase()
+        : undefined;
+
+    if (cleanEmail && (!existingAccount || cleanEmail !== existingAccount.email.toLowerCase())) {
+      const dupEmail = await (db as any)
+        .select({ id: memberAccounts.id })
+        .from(memberAccounts)
+        .where(and(eq(memberAccounts.email, cleanEmail), ne(memberAccounts.id, member.memberAccountId)))
+        .limit(1);
+      if (dupEmail && dupEmail.length > 0) {
+        return res.status(409).json({
+          success: false,
+          error: "Another member account already uses this email address.",
+        });
+      }
+    }
+
+    // Check phone uniqueness if changing phone
+    const cleanPhone = phone !== undefined ? (String(phone).trim() || null) : undefined;
+    if (cleanPhone && (!existingAccount || cleanPhone !== existingAccount.phone)) {
+      const dupPhone = await (db as any)
+        .select({ id: memberAccounts.id })
+        .from(memberAccounts)
+        .where(and(eq(memberAccounts.phone, cleanPhone), ne(memberAccounts.id, member.memberAccountId)))
+        .limit(1);
+      if (dupPhone && dupPhone.length > 0) {
+        return res.status(409).json({
+          success: false,
+          error: "Another member account already uses this phone number.",
+        });
+      }
+    }
+
+    // Update members table with all provided profile/practice/license fields
     const updateMemberData: any = { updatedAt: new Date() };
     if (fullName && typeof fullName === "string" && fullName.trim().length >= 2) {
       updateMemberData.fullName = fullName.trim();
@@ -310,26 +373,80 @@ adminMembersRouter.put("/:id", async (req, res, next) => {
     if (memberStatus && ["active", "inactive", "suspended", "deceased"].includes(memberStatus)) {
       updateMemberData.memberStatus = memberStatus;
     }
+    if (isCurrentlyPracticing !== undefined) {
+      updateMemberData.isCurrentlyPracticing = Boolean(isCurrentlyPracticing);
+    }
+    if (yearsOfExperience !== undefined) {
+      updateMemberData.yearsOfExperience = String(yearsOfExperience).trim() || null;
+    }
+    if (practiceType !== undefined) {
+      updateMemberData.practiceType = String(practiceType).trim() || null;
+    }
+    if (practiceState !== undefined) {
+      updateMemberData.practiceState = String(practiceState).trim() || null;
+    }
+    if (practiceAddress !== undefined) {
+      updateMemberData.practiceAddress = String(practiceAddress).trim() || null;
+    }
+    if (hasLicense !== undefined) {
+      updateMemberData.hasLicense = Boolean(hasLicense);
+    }
+    if (licenseNumber !== undefined) {
+      updateMemberData.licenseNumber = String(licenseNumber).trim() || null;
+    }
+    if (licenseIssuer !== undefined) {
+      updateMemberData.licenseIssuer = String(licenseIssuer).trim() || null;
+    }
+    if (licenseState !== undefined) {
+      updateMemberData.licenseState = String(licenseState).trim() || null;
+    }
+    if (licenseDocumentRef !== undefined) {
+      updateMemberData.licenseDocumentRef = String(licenseDocumentRef).trim() || null;
+    }
 
-    await (db as any).update(members).set(updateMemberData).where(eq(members.id, memberId));
+    const nextExp = updateMemberData.yearsOfExperience !== undefined ? updateMemberData.yearsOfExperience : member.yearsOfExperience;
+    const nextState = updateMemberData.practiceState !== undefined ? updateMemberData.practiceState : member.practiceState;
+    const nextAddr = updateMemberData.practiceAddress !== undefined ? updateMemberData.practiceAddress : member.practiceAddress;
+    if (nextExp && nextState && nextAddr && !member.profileCompletedAt) {
+      updateMemberData.profileCompletedAt = new Date();
+    }
+
+    const updatedMemberRows = await (db as any)
+      .update(members)
+      .set(updateMemberData)
+      .where(eq(members.id, memberId))
+      .returning();
+
+    const updatedMember = updatedMemberRows[0];
 
     // Update member_accounts table
     const updateAccountData: any = { updatedAt: new Date() };
     if (updateMemberData.fullName) {
       updateAccountData.fullName = updateMemberData.fullName;
     }
-    if (phone !== undefined) {
-      updateAccountData.phone = phone ? String(phone).trim() : null;
+    if (cleanEmail) {
+      updateAccountData.email = cleanEmail;
+    }
+    if (cleanPhone !== undefined) {
+      updateAccountData.phone = cleanPhone;
     }
 
-    await (db as any)
+    const updatedAccountRows = await (db as any)
       .update(memberAccounts)
       .set(updateAccountData)
-      .where(eq(memberAccounts.id, member.memberAccountId));
+      .where(eq(memberAccounts.id, member.memberAccountId))
+      .returning();
+
+    const updatedAccount = updatedAccountRows?.[0] || existingAccount;
 
     return res.json({
       success: true,
-      message: "Member profile updated successfully.",
+      message: "Member profile changes saved successfully.",
+      member: {
+        ...updatedMember,
+        email: updatedAccount?.email || "",
+        phone: updatedAccount?.phone || "",
+      },
     });
   } catch (err) {
     next(err);
@@ -454,6 +571,93 @@ adminMembersRouter.post(
         success: true,
         message: "Passport photograph uploaded successfully.",
         passportPhotoRef: photoRef,
+      });
+    } catch (err: any) {
+      next(err);
+    }
+  }
+);
+
+/**
+ * Admin Upload License / Certificate Document on Behalf of a Member
+ */
+adminMembersRouter.post(
+  "/:id/license-document",
+  (req, res, next) => {
+    documentUpload.single("document")(req, res, (err: any) => {
+      if (err) {
+        if (err.code === "LIMIT_FILE_SIZE") {
+          return res.status(400).json({
+            success: false,
+            error: "File size exceeds 5 MB limit. Please upload a document under 5 MB.",
+          });
+        }
+        return res.status(400).json({
+          success: false,
+          error: err.message || "Invalid file format. Only JPG, PNG, WebP, and PDF files are accepted.",
+        });
+      }
+      next();
+    });
+  },
+  async (req, res, next) => {
+    try {
+      const memberId = parseInt(req.params.id, 10);
+      if (isNaN(memberId)) {
+        return res.status(400).json({ success: false, error: "Invalid member ID." });
+      }
+
+      if (!req.file || !req.file.buffer) {
+        return res.status(400).json({ success: false, error: "Please select a document file to upload." });
+      }
+
+      const isValid = validateDocumentMagicBytes(req.file.buffer);
+      if (!isValid) {
+        return res.status(400).json({
+          success: false,
+          error: "Invalid document format. Please upload a genuine JPG, PNG, WebP, or PDF file.",
+        });
+      }
+
+      const db = await getDb();
+      const existingRows = await (db as any)
+        .select({ id: members.id, licenseDocumentRef: members.licenseDocumentRef })
+        .from(members)
+        .where(eq(members.id, memberId))
+        .limit(1);
+
+      if (!existingRows || existingRows.length === 0) {
+        return res.status(404).json({ success: false, error: "Member not found." });
+      }
+
+      const previousDocRef = existingRows[0].licenseDocumentRef;
+      const filename = generateDocumentFilename(req.file.originalname, req.file.buffer);
+      const mimeType = detectDocumentMimeType(req.file.buffer);
+
+      const docRef = await saveUploadedFile(db, {
+        category: "documents",
+        filename,
+        mimeType,
+        buffer: req.file.buffer,
+      });
+
+      await (db as any)
+        .update(members)
+        .set({
+          licenseDocumentRef: docRef,
+          hasLicense: true,
+          updatedAt: new Date(),
+        })
+        .where(eq(members.id, memberId));
+
+      if (previousDocRef && previousDocRef !== docRef) {
+        await deleteUploadedFileByRef(db, previousDocRef);
+      }
+
+      return res.json({
+        success: true,
+        message: "License document uploaded successfully.",
+        licenseDocumentRef: docRef,
       });
     } catch (err: any) {
       next(err);
